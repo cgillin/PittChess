@@ -41,6 +41,26 @@ public struct BeginnerStyle: Sendable, Equatable {
             blunderChance: 0.04),
     ]
 
+    // MARK: Instincts
+    //
+    // Within a kind of move (ordinary or blunder), a beginner doesn't choose evenly.
+    // These weights, the same for every level, make the bot notice what people notice.
+    // A weight of 3 makes a move three times as likely as one with weight 1.
+
+    /// How much less likely the worst ordinary move is than the best one. Moves in
+    /// between fall on a straight line, so the bot drifts down Stockfish's list rather
+    /// than jumping anywhere on it.
+    public static let farthestOrdinaryMoveWeight = 0.25
+
+    /// Beginners spot pieces they can take.
+    public static let captureBonus = 3.0
+
+    /// Checks are exciting, so they get noticed too.
+    public static let checkBonus = 2.0
+
+    /// People rarely walk their king around for no reason.
+    public static let kingWalkPenalty = 0.25
+
     /// The level whose rating is closest to `rating`.
     public static func closest(toRating rating: Int) -> BeginnerStyle {
         // `levels` is never empty, so the fallback is never used.

@@ -2,7 +2,8 @@
 /// play at by itself.
 ///
 /// Stockfish at full strength lists its top moves; the bot then sometimes picks a
-/// worse one, or blunders on purpose, by its level's odds (`BeginnerStyle`). So every
+/// worse one, or blunders on purpose, by its level's odds (`BeginnerStyle`), with
+/// human instincts like noticing pieces it can take. So every
 /// move it plays is one Stockfish considered, which keeps its mistakes believable.
 public struct BeginnerOpponent: Opponent {
     public let rating: Int
@@ -31,7 +32,7 @@ public struct BeginnerOpponent: Opponent {
         var generator = SystemRandomNumberGenerator()
         guard
             let move = BeginnerMovePicker.chooseMove(
-                from: candidates, mover: game.sideToMove, style: style, using: &generator)
+                from: candidates, in: game, style: style, using: &generator)
         else { throw EngineError.noMove }
         return move
     }

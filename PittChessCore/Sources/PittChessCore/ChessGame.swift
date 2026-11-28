@@ -61,6 +61,30 @@ public struct ChessGame: Sendable {
         }
     }
 
+    /// True when the player to move is in check, including checkmate.
+    public var isInCheck: Bool {
+        guard history.isEmpty else { return Self.isCheck(board.state) }
+        // ChessKit works out check after each move, for the side that didn't just move.
+        // A board made straight from a position has no "just moved", and ChessKit
+        // checks the wrong king. Handing it the position with the turn swapped makes
+        // it check the right one.
+        // FEN's second field is whose turn it is. The en passant square only makes
+        // sense for the real side to move, so it's dropped.
+        var fields = fen.split(separator: " ").map(String.init)
+        guard fields.count >= 4 else { return false }
+        fields[1] = fields[1] == "w" ? "b" : "w"
+        fields[3] = "-"
+        guard let swapped = Position(fen: fields.joined(separator: " ")) else { return false }
+        return Self.isCheck(Board(position: swapped).state)
+    }
+
+    private static func isCheck(_ state: Board.State) -> Bool {
+        switch state {
+        case .check, .checkmate: true
+        case .active, .draw, .promotion: false
+        }
+    }
+
     /// The moves played so far, oldest first, in standard chess notation (SAN),
     /// like `["e4", "e5", "Nf3"]`.
     public var moveHistory: [String] {
