@@ -2,12 +2,18 @@
 /// slip on an ordinary move, and how often it blunders.
 ///
 /// All the beginner bot's odds live here, so tuning a level means changing one line.
-/// They're first guesses. Expect to change them after playing each level.
+/// They were tuned with `BotStrengthReport` (in the tests) so each level gives away
+/// about 0.7 times as much win % per move as the one below it, and Skilled (1200) gives
+/// away a little more than Stockfish's own weakest level (1320). Playtesting decides
+/// whether the ratings feel right.
 public struct BeginnerStyle: Sendable, Equatable {
     /// The rating this level is meant to play at.
     public let rating: Int
 
-    /// How many of Stockfish's top moves the bot chooses from. More means wilder moves.
+    /// How many of Stockfish's top moves the bot chooses from. Beginners consider every
+    /// legal move, bad ones included, so this is more than any position has (60). With
+    /// only the top dozen, every "blunder" was a sensible move and the bots played far
+    /// above their ratings.
     public let lineCount: Int
 
     /// The chance, from 0 to 1, of playing Stockfish's best move.
@@ -25,20 +31,20 @@ public struct BeginnerStyle: Sendable, Equatable {
     /// level (`EngineStrength.lowestRating`), where `StockfishOpponent` takes over.
     public static let levels: [BeginnerStyle] = [
         BeginnerStyle(
-            rating: 250, lineCount: 12, bestMoveChance: 0.15, ordinaryMoveLoss: 25,
+            rating: 250, lineCount: 60, bestMoveChance: 0.15, ordinaryMoveLoss: 25,
             blunderChance: 0.30),
         BeginnerStyle(
-            rating: 500, lineCount: 10, bestMoveChance: 0.25, ordinaryMoveLoss: 18,
+            rating: 500, lineCount: 60, bestMoveChance: 0.25, ordinaryMoveLoss: 18,
             blunderChance: 0.20),
         BeginnerStyle(
-            rating: 750, lineCount: 8, bestMoveChance: 0.35, ordinaryMoveLoss: 12,
+            rating: 750, lineCount: 60, bestMoveChance: 0.30, ordinaryMoveLoss: 14,
+            blunderChance: 0.15),
+        BeginnerStyle(
+            rating: 1000, lineCount: 60, bestMoveChance: 0.40, ordinaryMoveLoss: 10,
             blunderChance: 0.12),
         BeginnerStyle(
-            rating: 1000, lineCount: 8, bestMoveChance: 0.45, ordinaryMoveLoss: 8,
-            blunderChance: 0.07),
-        BeginnerStyle(
-            rating: 1200, lineCount: 6, bestMoveChance: 0.55, ordinaryMoveLoss: 5,
-            blunderChance: 0.04),
+            rating: 1200, lineCount: 60, bestMoveChance: 0.45, ordinaryMoveLoss: 8,
+            blunderChance: 0.09),
     ]
 
     // MARK: Instincts

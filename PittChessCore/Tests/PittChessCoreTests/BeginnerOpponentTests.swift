@@ -200,6 +200,22 @@ private func moves(
     #expect(greedy > quiet)
 }
 
+@Test func moveChancesAddUpToOne() throws {
+    let chances = BeginnerMovePicker.moveChances(from: whiteMoves, in: ChessGame(), style: style)
+    let total = chances.values.reduce(0, +)
+    #expect(abs(total - 1) < 0.000_1)
+}
+
+@Test func moveChancesMatchEachKindsShare() throws {
+    // Only f2f3 is a blunder, so it gets the whole blunder share and nothing else.
+    let chances = BeginnerMovePicker.moveChances(from: whiteMoves, in: ChessGame(), style: style)
+    let hangingMove = try #require(chances["f2f3"])
+    #expect(abs(hangingMove - style.blunderChance) < 0.000_1)
+    let best = try #require(chances["g1f3"])
+    let second = try #require(chances["e2e4"])
+    #expect(best > second)
+}
+
 // MARK: - Picking by weight
 
 private let weighted = [

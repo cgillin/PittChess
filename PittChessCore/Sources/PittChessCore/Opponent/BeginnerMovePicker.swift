@@ -36,6 +36,29 @@ enum BeginnerMovePicker {
         return pick(from: weighted, at: Double.random(in: 0..<total, using: &generator))
     }
 
+    /// The exact chance, from 0 to 1, of the bot playing each move in `candidates`:
+    /// what `chooseMove` does on average, without rolling any dice. The chances add up
+    /// to 1. Used to measure a level's strength without luck getting in the way.
+    static func moveChances(
+        from candidates: [CandidateMove], in game: ChessGame, style: BeginnerStyle
+    ) -> [String: Double] {
+        let kindChances: [(BeginnerMoveKind, Double)] = [
+            (.blunder, style.blunderChance),
+            (.best, style.bestMoveChance),
+            (.ordinary, max(0, 1 - style.blunderChance - style.bestMoveChance)),
+        ]
+        var chances: [String: Double] = [:]
+        for (kind, kindChance) in kindChances where kindChance > 0 {
+            let weighted = choices(for: kind, from: candidates, in: game, style: style)
+            let total = weighted.map(\.weight).reduce(0, +)
+            guard total > 0 else { continue }
+            for choice in weighted {
+                chances[choice.move, default: 0] += kindChance * choice.weight / total
+            }
+        }
+        return chances
+    }
+
     /// Which kind of move to play, given a random number from 0 up to 1.
     ///
     /// The number line is split into a blunder slice, then a best-move slice, then
