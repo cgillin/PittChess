@@ -55,6 +55,59 @@ private func score(fromLine line: String) throws -> EngineScore? {
     #expect(try score(fromLine: second) == nil)
 }
 
+// MARK: - Top lines
+
+private func info(_ line: String) throws -> EngineResponse.Info? {
+    guard case .info(let info) = try #require(EngineResponse(rawValue: line)) else {
+        return nil
+    }
+    return info
+}
+
+@Test func secondBestLineIsReadWithItsRank() throws {
+    let line = "info depth 9 seldepth 11 multipv 2 score cp -35 nodes 900 pv a2a3 e7e5"
+    let parsed = try #require(try info(line))
+    let candidate = try #require(StockfishEngine.candidateLine(from: parsed))
+    #expect(candidate.rank == 2)
+    #expect(candidate.depth == 9)
+    #expect(candidate.move == "a2a3")
+    #expect(candidate.score == .centipawns(-35))
+}
+
+@Test func topLineCutBeforeItsMovesIsIgnored() throws {
+    let line = "info depth 9 seldepth 11 multipv 3 score cp -3"
+    let parsed = try #require(try info(line))
+    #expect(StockfishEngine.candidateLine(from: parsed) == nil)
+}
+
+@Test func roundStoppedPartWayIsSkippedForTheLastFullRound() {
+    let lines: [Int: [Int: CandidateMove]] = [
+        7: [
+            1: CandidateMove(move: "e2e4", evaluation: .centipawns(30)),
+            2: CandidateMove(move: "d2d4", evaluation: .centipawns(25)),
+        ],
+        // Stopped after the first line of depth 8.
+        8: [1: CandidateMove(move: "d2d4", evaluation: .centipawns(28))],
+    ]
+    #expect(StockfishEngine.mostCompleteDeepestLines(lines).map(\.move) == ["e2e4", "d2d4"])
+}
+
+@Test func topLinesComeBestFirst() {
+    let lines: [Int: [Int: CandidateMove]] = [
+        5: [
+            3: CandidateMove(move: "c2c4", evaluation: .centipawns(10)),
+            1: CandidateMove(move: "e2e4", evaluation: .centipawns(30)),
+            2: CandidateMove(move: "d2d4", evaluation: .centipawns(25)),
+        ]
+    ]
+    let moves = StockfishEngine.mostCompleteDeepestLines(lines).map(\.move)
+    #expect(moves == ["e2e4", "d2d4", "c2c4"])
+}
+
+@Test func noTopLinesGivesNoCandidates() {
+    #expect(StockfishEngine.mostCompleteDeepestLines([:]).isEmpty)
+}
+
 // MARK: - Strength settings
 
 @Test func fullStrengthTurnsTheLimitOff() {

@@ -16,3 +16,12 @@ extension Evaluation {
         }
     }
 }
+
+extension Evaluation {
+    /// `side`'s chance of winning, from 0 to 100. Use this when judging a move by the
+    /// player who made it: scores are stored from White's point of view, so Black's
+    /// chance is what's left of White's.
+    public func winPercent(for side: Side) -> Double {
+        side == .white ? whiteWinPercent : 100 - whiteWinPercent
+    }
+}

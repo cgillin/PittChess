@@ -20,7 +20,7 @@ struct PittChessApp: App {
         _analysis = State(initialValue: AnalysisModel(analyzer: engine))
         _game = State(
             initialValue: GameModel(makeOpponent: { rating in
-                StockfishOpponent(engine: engine, rating: rating)
+                makeOpponent(rating: rating, engine: engine)
             }))
     }
 

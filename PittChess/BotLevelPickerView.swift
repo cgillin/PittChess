@@ -5,33 +5,22 @@ struct BotLevelPickerView: View {
     /// Called with the chosen level when Next is tapped.
     let next: (BotLevel) -> Void
 
-    @State private var selected: BotLevel = .advanced
+    @State private var selected: BotLevel = .beginner
 
     var body: some View {
         VStack(spacing: 16) {
-            BotHeader {
-                Text("Choose Your Opponent")
-                    .font(.title2.bold())
-            }
-
-            VStack(spacing: 12) {
-                ForEach(BotLevel.allCases, id: \.self) { level in
-                    Button {
-                        selected = level
-                    } label: {
-                        LevelCard(level: level, isSelected: level == selected)
+            // Seven tiles don't fit on one screen, so the grid scrolls and Next
+            // stays put at the bottom.
+            ScrollView {
+                VStack(spacing: 16) {
+                    BotHeader {
+                        Text("Choose Your Opponent")
+                            .font(.title2.bold())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(level == selected ? .isSelected : [])
-                    .accessibilityIdentifier("bot-level-\(level.name.lowercased())")
+                    levelTiles
                 }
             }
-
-            Text("Easier bots for beginners are coming soon.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-
-            Spacer()
+            .scrollBounceBehavior(.basedOnSize)
 
             Button("Next") { next(selected) }
                 .buttonStyle(PrimaryButtonStyle())
@@ -40,6 +29,27 @@ struct BotLevelPickerView: View {
         .padding()
         .navigationTitle("Play a Bot")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+extension BotLevelPickerView {
+    /// Two tiles across, as many rows as it takes.
+    private var levelTiles: some View {
+        LazyVGrid(
+            columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12
+        ) {
+            ForEach(BotLevel.allCases, id: \.self) { level in
+                Button {
+                    selected = level
+                } label: {
+                    LevelTile(level: level, isSelected: level == selected)
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(level == selected ? .isSelected : [])
+                .accessibilityIdentifier("bot-level-\(level.name.lowercased())")
+            }
+        }
     }
 }
 
@@ -56,37 +66,34 @@ struct BotHeader<Title: View>: View {
     }
 }
 
-/// One level in the list: strength bars, name, rating range, and a round check.
-private struct LevelCard: View {
+/// One level: the bot's picture, its name, and its rating. The chosen one gets a
+/// gold border.
+private struct LevelTile: View {
     let level: BotLevel
     let isSelected: Bool
 
     var body: some View {
-        HStack(spacing: 16) {
-            // Fills in more bars for stronger bots.
-            Image(systemName: "cellularbars", variableValue: level.strength)
-                .font(.title2)
-                .foregroundStyle(.tint)
+        VStack(spacing: 8) {
+            Image(level.avatarImageName)
+                .resizable()
+                .scaledToFit()
+                .clipShape(.rect(cornerRadius: 12))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(level.name)
-                    .font(.headline)
-                // Verbatim, so 1450 isn't shown as "1,450" like an amount.
-                Text(verbatim: "\(level.rating) ELO")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                .font(.title2)
-                .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                .accessibilityHidden(true)
+            Text(level.name)
+                .font(.headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            // Verbatim, so 1450 isn't shown as "1,450" like an amount.
+            Text(verbatim: "\(level.rating) ELO")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
-        .padding()
+        .padding(12)
+        .frame(maxWidth: .infinity)
         .background(.fill.tertiary, in: .rect(cornerRadius: 16))
         .overlay {
             RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 2)
+                .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 3)
         }
         .contentShape(.rect)
     }

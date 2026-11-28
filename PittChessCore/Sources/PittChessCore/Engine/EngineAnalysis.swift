@@ -11,10 +11,31 @@ public struct EngineAnalysis: Sendable, Equatable {
     /// How many half-moves ahead the engine looked.
     public let depth: Int
 
-    public init(evaluation: Evaluation, bestMove: String?, depth: Int) {
+    /// The engine's top few moves, best first, when the search asked for more than one
+    /// line. Empty otherwise.
+    public let candidates: [CandidateMove]
+
+    public init(
+        evaluation: Evaluation, bestMove: String?, depth: Int, candidates: [CandidateMove] = []
+    ) {
         self.evaluation = evaluation
         self.bestMove = bestMove
         self.depth = depth
+        self.candidates = candidates
+    }
+}
+
+/// One of the engine's top moves, and how good the position is after it.
+public struct CandidateMove: Sendable, Equatable {
+    /// Written the way engines write moves ("e2e4", or "e7e8q" for a promotion).
+    public let move: String
+
+    /// How good the position is if this move is played, from White's point of view.
+    public let evaluation: Evaluation
+
+    public init(move: String, evaluation: Evaluation) {
+        self.move = move
+        self.evaluation = evaluation
     }
 }
 
