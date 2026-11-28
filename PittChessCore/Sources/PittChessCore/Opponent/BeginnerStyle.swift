@@ -67,6 +67,11 @@ public struct BeginnerStyle: Sendable, Equatable {
     /// People rarely walk their king around for no reason.
     public static let kingWalkPenalty = 0.25
 
+    /// Beginners always make a queen. Stockfish lists the rook, bishop and knight
+    /// promotions as separate moves, and when the bot is winning they all score
+    /// about the same, so without this it would often make a bishop for no reason.
+    public static let underpromotionPenalty = 0.05
+
     /// The level whose rating is closest to `rating`.
     public static func closest(toRating rating: Int) -> BeginnerStyle {
         // `levels` is never empty, so the fallback is never used.

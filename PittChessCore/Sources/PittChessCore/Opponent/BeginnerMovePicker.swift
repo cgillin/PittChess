@@ -124,6 +124,7 @@ enum BeginnerMovePicker {
         if traits.isCapture { weight *= BeginnerStyle.captureBonus }
         if traits.givesCheck { weight *= BeginnerStyle.checkBonus }
         if traits.isKingWalk { weight *= BeginnerStyle.kingWalkPenalty }
+        if traits.isUnderpromotion { weight *= BeginnerStyle.underpromotionPenalty }
         return weight
     }
 

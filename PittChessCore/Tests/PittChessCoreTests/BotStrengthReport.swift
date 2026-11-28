@@ -61,9 +61,7 @@ struct BotStrengthReport {
     }
 
     @Test func printEachLevelsMoveQuality() async throws {
-        await MainRunLoop.keepRunning()
-        let engine = StockfishEngine()
-        try await engine.start()
+        let engine = try await startedEngine()
 
         let driver = BeginnerOpponent(ranker: engine, rating: 750)
         let stockfish = StockfishOpponent(engine: engine, rating: EngineStrength.lowestRating)

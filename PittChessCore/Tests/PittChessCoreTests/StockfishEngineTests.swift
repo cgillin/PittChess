@@ -6,15 +6,6 @@ extension Tag {
     @Tag static var engine: Self
 }
 
-/// One Stockfish for every test: only one can run per process (see `StockfishEngine`).
-private let sharedEngine = StockfishEngine()
-
-private func startedEngine() async throws -> StockfishEngine {
-    await MainRunLoop.keepRunning()
-    try await sharedEngine.start()
-    return sharedEngine
-}
-
 @Suite(.tags(.engine), .timeLimit(.minutes(1)))
 struct StockfishEngineTests {
     @Test func startingPositionIsRoughlyEqual() async throws {

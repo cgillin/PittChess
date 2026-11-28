@@ -48,6 +48,16 @@ private func traits(_ move: String, _ fen: String) throws -> MoveTraits {
     #expect(try traits("e1d1", fen).isKingWalk == false)
 }
 
+@Test func promotingToAKnightIsAnUnderpromotion() throws {
+    let fen = "8/4P3/8/8/8/8/k7/4K3 w - - 0 1"
+    #expect(try traits("e7e8n", fen) == MoveTraits(isUnderpromotion: true))
+}
+
+@Test func promotingToAQueenIsNotAnUnderpromotion() throws {
+    let fen = "8/4P3/8/8/8/8/k7/4K3 w - - 0 1"
+    #expect(try traits("e7e8q", fen).isUnderpromotion == false)
+}
+
 @Test func illegalMoveHasNoTraits() throws {
     let game = ChessGame()
     #expect(MoveTraits(engineMove: "e2e5", in: game) == nil)

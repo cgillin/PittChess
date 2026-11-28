@@ -10,6 +10,8 @@ struct MoveTraits: Equatable, Sendable {
     var givesCheck: Bool
     /// The king steps somewhere while it isn't in check. Castling doesn't count.
     var isKingWalk: Bool
+    /// A pawn reaches the last rank and becomes anything but a queen.
+    var isUnderpromotion: Bool
 
     /// The traits of `engineMove` ("e2e4") in `game`'s current position, or nil if it
     /// isn't a legal move there. ChessKit plays it on a copy, so `game` doesn't change.
@@ -28,11 +30,17 @@ struct MoveTraits: Equatable, Sendable {
         givesCheck = after.isInCheck
         let isCastling = mover.kind == .king && abs(start.file - end.file) == 2
         isKingWalk = mover.kind == .king && !isCastling && !game.isInCheck
+        // A promotion has a fifth letter for the new piece: "e7e8q" is a queen.
+        isUnderpromotion = engineMove.count == 5 && engineMove.last != "q"
     }
 
-    init(isCapture: Bool = false, givesCheck: Bool = false, isKingWalk: Bool = false) {
+    init(
+        isCapture: Bool = false, givesCheck: Bool = false, isKingWalk: Bool = false,
+        isUnderpromotion: Bool = false
+    ) {
         self.isCapture = isCapture
         self.givesCheck = givesCheck
         self.isKingWalk = isKingWalk
+        self.isUnderpromotion = isUnderpromotion
     }
 }

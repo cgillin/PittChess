@@ -99,8 +99,16 @@ private struct LevelTile: View {
     }
 }
 
-#Preview {
+#Preview("Level picker") {
     NavigationStack {
         BotLevelPickerView { _ in }
     }
+}
+
+#Preview("Level tiles") {
+    HStack(spacing: 12) {
+        LevelTile(level: .rookie, isSelected: true)
+        LevelTile(level: .intermediate, isSelected: false)
+    }
+    .padding()
 }

@@ -158,6 +158,24 @@ private func moves(
     #expect(weight == BeginnerStyle.kingWalkPenalty)
 }
 
+@Test func makingABishopInsteadOfAQueenIsRare() {
+    let weight = BeginnerMovePicker.instinctWeight(MoveTraits(isUnderpromotion: true))
+    #expect(weight == BeginnerStyle.underpromotionPenalty)
+}
+
+@Test func winningBotAlmostAlwaysMakesAQueen() throws {
+    // White's pawn promotes while far ahead: all four promotions win, so they score
+    // about the same. The queen should still be the bot's overwhelming choice.
+    let game = try #require(ChessGame(fen: "8/4P3/8/8/8/8/k7/4K3 w - - 0 1"))
+    let candidates = ["q", "r", "b", "n"].map {
+        CandidateMove(move: "e7e8" + $0, evaluation: .centipawns(1500))
+    }
+    let chances = BeginnerMovePicker.moveChances(
+        from: candidates, in: game, style: BeginnerStyle.closest(toRating: 250))
+    let queen = try #require(chances["e7e8q"])
+    #expect(queen > 0.85)
+}
+
 @Test func takingTheFreeKnightOutweighsWalkingTheKing() throws {
     // 1. e4 Nc6 2. d4 Nxd4?: Qxd4 wins the knight. Like the Rookie game where the bot
     // walked its king instead.
