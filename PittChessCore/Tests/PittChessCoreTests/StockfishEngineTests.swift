@@ -210,6 +210,15 @@ struct StockfishEngineTests {
         #expect(wasPlayed, "The beginner bot chose \(move), which isn't legal")
     }
 
+    @Test func castlingRightWithNoRookLeftDoesNotCrashStockfish() async throws {
+        // ChessKit can write a castling right whose rook was captured. Stockfish then
+        // walks along the back rank looking for a rook, runs off the board, and crashes
+        // the app. `ChessGame.fen` drops the stale right before Stockfish sees it.
+        let analysis = try await startedEngine().analyze(
+            fen: "4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 w K - 0 1", depth: 8)
+        #expect(analysis.bestMove != nil)
+    }
+
     /// A score as a number for comparisons, treating a mate as a huge advantage.
     private static func whitePointOfView(_ evaluation: Evaluation) -> Int {
         switch evaluation {

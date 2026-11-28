@@ -48,7 +48,37 @@ public struct ChessGame: Sendable {
 
     /// The current position written as FEN, the format chess engines read.
     public var fen: String {
-        board.position.fen
+        removingStaleCastlingRights(from: board.position.fen)
+    }
+
+    /// FEN's third field lists who can still castle, and which way ("KQkq").
+    ///
+    /// ChessKit doesn't remove a right when the rook is captured on its home square,
+    /// so after a bishop takes the rook on h1 it still writes "K". Its own rules check
+    /// for the rook, so no one can castle that way, but Stockfish trusts the FEN, goes
+    /// looking for the rook, and crashes. So a right is kept only while the king and
+    /// that rook are both still on their home squares.
+    private func removingStaleCastlingRights(from fen: String) -> String {
+        var fields = fen.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        guard fields.count >= 3 else { return fen }
+        let kept = fields[2].filter(canStillCastle)
+        fields[2] = kept.isEmpty ? "-" : kept
+        return fields.joined(separator: " ")
+    }
+
+    private func canStillCastle(_ letter: Character) -> Bool {
+        let (side, king, rook): (Side, String, String)
+        switch letter {
+        case "K": (side, king, rook) = (.white, "e1", "h1")
+        case "Q": (side, king, rook) = (.white, "e1", "a1")
+        case "k": (side, king, rook) = (.black, "e8", "h8")
+        case "q": (side, king, rook) = (.black, "e8", "a8")
+        default: return false
+        }
+        guard let kingSquare = BoardSquare(name: king), let rookSquare = BoardSquare(name: rook)
+        else { return false }
+        return piece(at: kingSquare) == ChessPiece(.king, side)
+            && piece(at: rookSquare) == ChessPiece(.rook, side)
     }
 
     /// How the game ended, or nil while it's still being played.

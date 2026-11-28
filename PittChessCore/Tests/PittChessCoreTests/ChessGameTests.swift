@@ -238,3 +238,23 @@ import Testing
 private func squares(_ names: String...) -> Set<BoardSquare> {
     Set(names.compactMap { BoardSquare(name: $0) })
 }
+
+// MARK: - Castling rights in FEN
+
+/// 1. g4 b6 2. g5 Bb7 3. Nh3 Bxh1: Black's bishop takes the rook on h1.
+private let rookTakenOnH1 = ["g2g4", "b7b6", "g4g5", "c8b7", "g1h3", "b7h1"]
+
+@Test func rookCapturedOnItsHomeSquareEndsThatCastlingRight() {
+    var game = ChessGame()
+    for move in rookTakenOnH1 { game.move(engineMove: move) }
+    #expect(game.fen == "rn1qkbnr/p1pppppp/1p6/6P1/8/7N/PPPPPP1P/RNBQKB1b w Qkq - 0 4")
+}
+
+@Test func startingPositionKeepsEveryCastlingRight() {
+    #expect(ChessGame().fen.split(separator: " ")[2] == "KQkq")
+}
+
+@Test func positionWithNoRooksLeftCanNotCastle() throws {
+    let game = try #require(ChessGame(fen: "4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 w KQkq - 0 1"))
+    #expect(game.fen.split(separator: " ")[2] == "-")
+}
