@@ -203,3 +203,20 @@ private struct BrokenAnalyzer: PositionAnalyzer {
     #expect(await analyzer.askedFENs.count == searchesSoFar + 1)
     #expect(model.evaluation == .centipawns(500))
 }
+
+@MainActor @Test func searchCutShortIsShownButNotRemembered() async {
+    // If Stockfish takes too long, its watchdog stops it early and the search ends
+    // normally, but shallower than asked. That score is the best we have, so it's
+    // shown, but the next visit should look again instead of keeping it.
+    let shallow = AnalysisModel.depth - 5
+    let analyzer = PretendAnalyzer(rounds: [(5, .centipawns(10)), (shallow, .centipawns(210))])
+    let model = AnalysisModel(analyzer: analyzer)
+
+    await model.update(for: ChessGame())
+    #expect(model.evaluation == .centipawns(210))
+    #expect(model.isCurrent(for: ChessGame().fen))
+
+    await model.update(for: ChessGame())
+
+    #expect(await analyzer.askedFENs == [ChessGame().fen, ChessGame().fen])
+}

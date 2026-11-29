@@ -73,18 +73,22 @@ final class AnalysisModel {
             // swing around. Keep only the last one; until then the bar shows the previous
             // score, faded. If the board changes, SwiftUI cancels this task: the loop
             // ends and the engine is told to stop.
-            var latest: Evaluation?
+            var latest: EngineAnalysis?
             for try await analysis in analyzer.analyses(fen: fen, depth: Self.depth) {
                 // The board may have moved on while we waited; then this answer is stale.
                 try Task.checkCancellation()
-                latest = analysis.evaluation
+                latest = analysis
             }
             // A search stopped partway isn't finished, so it's neither shown nor kept.
             try Task.checkCancellation()
-            if let latest {
-                remember(latest, for: fen)
-                show(latest, for: fen)
+            guard let latest else { return }
+            // If Stockfish took too long, its watchdog stops it early and the search
+            // ends short of `depth`. That's still the best answer we have, so show it,
+            // but don't keep it: the next visit looks again.
+            if latest.depth >= Self.depth {
+                remember(latest.evaluation, for: fen)
             }
+            show(latest.evaluation, for: fen)
         } catch {
             // The board changed (cancelled), or this one search went wrong. Either way
             // the next move asks again; the last score stays, shown faded as out of date.
