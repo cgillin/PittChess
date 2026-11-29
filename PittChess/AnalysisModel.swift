@@ -6,6 +6,9 @@ import PittChessCore
 /// The view calls `update(for:)` whenever the board changes. If the board changes
 /// again before the engine answers, SwiftUI cancels the old request, so the bar
 /// only ever shows the position that's actually on screen.
+///
+/// The bar shows only the engine's finished answer, and each position keeps the
+/// first finished answer it got, so going back to a move shows the same score again.
 @Observable
 final class AnalysisModel {
     /// How good the position is, from White's point of view.
@@ -24,12 +27,15 @@ final class AnalysisModel {
     /// quick enough (well under a second on an iPhone XR) to keep up with play.
     static let depth = 12
 
-    /// The bar starts moving once the search is this deep. The first few rounds take
-    /// only milliseconds but can swing wildly, which would make the bar twitch.
-    /// The finished answer is always shown, however deep it got.
-    static let firstDepthShown = 5
+    /// Most positions the cache remembers. A game is rarely more than 200 positions,
+    /// so this covers several games; when it's full, it starts over.
+    static let cacheLimit = 1_000
 
     private let analyzer: any PositionAnalyzer
+
+    /// Finished scores, by position (FEN). Stockfish can score the same position a little
+    /// differently each time, so a position that has been scored keeps its first score.
+    private var finishedScores: [String: Evaluation] = [:]
 
     init(analyzer: any PositionAnalyzer) {
         self.analyzer = analyzer
@@ -49,6 +55,11 @@ final class AnalysisModel {
             show(evaluation, for: fen)
             return
         }
+        // Seen this position before: show its score again without asking the engine.
+        if let remembered = finishedScores[fen] {
+            show(remembered, for: fen)
+            return
+        }
 
         do {
             try await analyzer.start()
@@ -58,26 +69,37 @@ final class AnalysisModel {
         }
 
         do {
-            // A rough answer comes within milliseconds, then better ones as the engine
-            // looks deeper. If the board changes, SwiftUI cancels this task: the loop
+            // The engine answers round by round as it looks deeper, and the early rounds
+            // swing around. Keep only the last one; until then the bar shows the previous
+            // score, faded. If the board changes, SwiftUI cancels this task: the loop
             // ends and the engine is told to stop.
-            var latest: Evaluation?
+            var latest: EngineAnalysis?
             for try await analysis in analyzer.analyses(fen: fen, depth: Self.depth) {
                 // The board may have moved on while we waited; then this answer is stale.
                 try Task.checkCancellation()
-                latest = analysis.evaluation
-                if analysis.depth >= Self.firstDepthShown {
-                    show(analysis.evaluation, for: fen)
-                }
+                latest = analysis
             }
+            // A search stopped partway isn't finished, so it's neither shown nor kept.
             try Task.checkCancellation()
-            if let latest {
-                show(latest, for: fen)
+            guard let latest else { return }
+            // If Stockfish took too long, its watchdog stops it early and the search
+            // ends short of `depth`. That's still the best answer we have, so show it,
+            // but don't keep it: the next visit looks again.
+            if latest.depth >= Self.depth {
+                remember(latest.evaluation, for: fen)
             }
+            show(latest.evaluation, for: fen)
         } catch {
             // The board changed (cancelled), or this one search went wrong. Either way
             // the next move asks again; the last score stays, shown faded as out of date.
         }
+    }
+
+    private func remember(_ finishedScore: Evaluation, for fen: String) {
+        if finishedScores.count >= Self.cacheLimit {
+            finishedScores.removeAll()
+        }
+        finishedScores[fen] = finishedScore
     }
 
     private func show(_ newEvaluation: Evaluation, for fen: String) {
