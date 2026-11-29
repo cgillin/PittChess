@@ -6,7 +6,7 @@ import Testing
 // shaped like Stockfish's: White to move, best first, from White's point of view.
 
 private let style = BeginnerStyle(
-    rating: 500, lineCount: 4, bestMoveChance: 0.25, ordinaryMoveLoss: 10,
+    rating: 500, lineCount: 4, depth: 6, bestMoveChance: 0.25, ordinaryMoveLoss: 10,
     blunderChance: 0.20)
 
 /// White's top moves in a quiet position: one best, two close behind, and one that
@@ -71,7 +71,7 @@ private func moves(
     let best = Evaluation.centipawns(0)
     let worse = Evaluation.centipawns(-120)
     let limitStyle = BeginnerStyle(
-        rating: 500, lineCount: 2, bestMoveChance: 0,
+        rating: 500, lineCount: 2, depth: 6, bestMoveChance: 0,
         ordinaryMoveLoss: best.whiteWinPercent - worse.whiteWinPercent, blunderChance: 0)
     let candidates = [
         CandidateMove(move: "e2e4", evaluation: best),
@@ -187,7 +187,8 @@ private func moves(
         CandidateMove(move: "e1d2", evaluation: .centipawns(0)),
     ]
     let looseStyle = BeginnerStyle(
-        rating: 250, lineCount: 3, bestMoveChance: 0, ordinaryMoveLoss: 25, blunderChance: 0)
+        rating: 250, lineCount: 3, depth: 6, bestMoveChance: 0, ordinaryMoveLoss: 25,
+        blunderChance: 0)
 
     let weighted = BeginnerMovePicker.choices(
         for: .ordinary, from: candidates, in: game, style: looseStyle)
@@ -278,6 +279,21 @@ private let weighted = [
     }
 }
 
+@Test func weakerLevelsNeverLookFurtherAheadThanStrongerOnes() {
+    let levels = BeginnerStyle.levels
+    for (weaker, stronger) in zip(levels, levels.dropFirst()) {
+        #expect(weaker.depth <= stronger.depth)
+    }
+}
+
+@Test func weakestLevelLooksLessFarAheadThanTheStrongest() throws {
+    // The weakest levels save time with a shallower search; the strongest keeps the
+    // deeper one, to sit just below Stockfish's own weakest level.
+    let weakest = try #require(BeginnerStyle.levels.first)
+    let strongest = try #require(BeginnerStyle.levels.last)
+    #expect(weakest.depth < strongest.depth)
+}
+
 @Test func beginnerLevelsStopBelowStockfishsLowestRating() throws {
     let strongest = try #require(BeginnerStyle.levels.last)
     #expect(strongest.rating < EngineStrength.lowestRating)
@@ -296,6 +312,7 @@ private actor PretendRanker: MoveRanker {
     let moves: [CandidateMove]
     private(set) var countsAsked: [Int] = []
     private(set) var prioritiesAsked: [SearchPriority] = []
+    private(set) var depthsAsked: [Int] = []
 
     init(moves: [CandidateMove]) { self.moves = moves }
 
@@ -304,13 +321,14 @@ private actor PretendRanker: MoveRanker {
     {
         countsAsked.append(count)
         prioritiesAsked.append(priority)
+        depthsAsked.append(depth)
         return Array(moves.prefix(count))
     }
 }
 
 @Test func beginnerOpponentThatAlwaysPlaysBestPlaysStockfishsFavorite() async throws {
     let alwaysBest = BeginnerStyle(
-        rating: 1000, lineCount: 4, bestMoveChance: 1, ordinaryMoveLoss: 10,
+        rating: 1000, lineCount: 4, depth: 6, bestMoveChance: 1, ordinaryMoveLoss: 10,
         blunderChance: 0)
     let ranker = PretendRanker(moves: whiteMoves)
     let opponent = BeginnerOpponent(ranker: ranker, style: alwaysBest)
@@ -321,6 +339,17 @@ private actor PretendRanker: MoveRanker {
     #expect(await ranker.countsAsked == [4])
     // The player is waiting for the bot, so its search goes first.
     #expect(await ranker.prioritiesAsked == [.opponent])
+}
+
+@Test func beginnerOpponentAsksForItsLevelsDepth() async throws {
+    for level in BeginnerStyle.levels {
+        let ranker = PretendRanker(moves: whiteMoves)
+        let opponent = BeginnerOpponent(ranker: ranker, style: level)
+
+        _ = try await opponent.chooseMove(in: ChessGame())
+
+        #expect(await ranker.depthsAsked == [level.depth])
+    }
 }
 
 @Test func beginnerOpponentHasNoMoveWhenStockfishListsNone() async throws {

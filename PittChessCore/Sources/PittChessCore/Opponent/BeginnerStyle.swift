@@ -4,8 +4,9 @@
 /// All the beginner bot's odds live here, so tuning a level means changing one line.
 /// They were tuned with `BotStrengthReport` (in the tests) so each level gives away
 /// about 0.7 times as much win % per move as the one below it, and Skilled (1200) gives
-/// away a little more than Stockfish's own weakest level (1320). Playtesting decides
-/// whether the ratings feel right.
+/// away a little more than Stockfish's own weakest level (1320). The report judges every
+/// level's moves with the same depth-8 search, whatever depth the level itself uses.
+/// Playtesting decides whether the ratings feel right.
 public struct BeginnerStyle: Sendable, Equatable {
     /// The rating this level is meant to play at.
     public let rating: Int
@@ -15,6 +16,14 @@ public struct BeginnerStyle: Sendable, Equatable {
     /// only the top dozen, every "blunder" was a sensible move and the bots played far
     /// above their ratings.
     public let lineCount: Int
+
+    /// How many half-moves ahead Stockfish looks when scoring those moves. Deeper is
+    /// slower, and the bot shares its one Stockfish with the eval bar and the move
+    /// grader, which wait while it thinks. The weakest levels look less far ahead
+    /// (about 7 times faster): their mistakes come from the dice, not from Stockfish
+    /// missing something. Depth 6 still sees a piece left hanging. The strongest
+    /// levels look further, so they sit just below Stockfish's own weakest level.
+    public let depth: Int
 
     /// The chance, from 0 to 1, of playing Stockfish's best move.
     public let bestMoveChance: Double
@@ -31,19 +40,19 @@ public struct BeginnerStyle: Sendable, Equatable {
     /// level (`EngineStrength.lowestRating`), where `StockfishOpponent` takes over.
     public static let levels: [BeginnerStyle] = [
         BeginnerStyle(
-            rating: 250, lineCount: 60, bestMoveChance: 0.15, ordinaryMoveLoss: 25,
-            blunderChance: 0.30),
+            rating: 250, lineCount: 60, depth: 6, bestMoveChance: 0.15, ordinaryMoveLoss: 28,
+            blunderChance: 0.33),
         BeginnerStyle(
-            rating: 500, lineCount: 60, bestMoveChance: 0.25, ordinaryMoveLoss: 18,
-            blunderChance: 0.20),
+            rating: 500, lineCount: 60, depth: 6, bestMoveChance: 0.25, ordinaryMoveLoss: 20,
+            blunderChance: 0.22),
         BeginnerStyle(
-            rating: 750, lineCount: 60, bestMoveChance: 0.30, ordinaryMoveLoss: 14,
+            rating: 750, lineCount: 60, depth: 6, bestMoveChance: 0.30, ordinaryMoveLoss: 14,
             blunderChance: 0.15),
         BeginnerStyle(
-            rating: 1000, lineCount: 60, bestMoveChance: 0.40, ordinaryMoveLoss: 10,
+            rating: 1000, lineCount: 60, depth: 8, bestMoveChance: 0.40, ordinaryMoveLoss: 10,
             blunderChance: 0.12),
         BeginnerStyle(
-            rating: 1200, lineCount: 60, bestMoveChance: 0.45, ordinaryMoveLoss: 8,
+            rating: 1200, lineCount: 60, depth: 8, bestMoveChance: 0.45, ordinaryMoveLoss: 8,
             blunderChance: 0.09),
     ]
 

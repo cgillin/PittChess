@@ -5,14 +5,12 @@
 /// worse one, or blunders on purpose, by its level's odds (`BeginnerStyle`), with
 /// human instincts like noticing pieces it can take. So every
 /// move it plays is one Stockfish considered, which keeps its mistakes believable.
+/// Each level also says how far ahead Stockfish looks (`BeginnerStyle.depth`): the
+/// weakest levels look less far, so they answer faster.
 public struct BeginnerOpponent: Opponent {
     public let rating: Int
     let style: BeginnerStyle
     private let ranker: any MoveRanker
-
-    /// How far ahead Stockfish looks when ranking moves. Enough to see a piece left
-    /// hanging; more would only make the bot slower.
-    static let depth = 8
 
     /// - parameter ranker: what lists the top moves: the app's one Stockfish.
     /// - parameter rating: how strongly to play. Uses the closest beginner level.
@@ -29,7 +27,7 @@ public struct BeginnerOpponent: Opponent {
     public func chooseMove(in game: ChessGame) async throws -> String {
         // The player is waiting, so this search goes ahead of everything else.
         let candidates = try await ranker.rankedMoves(
-            fen: game.fen, count: style.lineCount, depth: Self.depth, priority: .opponent)
+            fen: game.fen, count: style.lineCount, depth: style.depth, priority: .opponent)
         var generator = SystemRandomNumberGenerator()
         guard
             let move = BeginnerMovePicker.chooseMove(
