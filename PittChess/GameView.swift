@@ -51,6 +51,7 @@ struct GameView: View {
             HStack {
                 MoveListView(
                     rows: model.game.moveListRows,
+                    grades: model.moveGrades.grades,
                     highlightedMoveIndex: model.highlightedMoveIndex,
                     selectMove: model.viewMove(at:))
                 GameControlsView(model: model)

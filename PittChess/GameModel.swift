@@ -25,6 +25,8 @@ final class GameModel {
     /// The move being looked back at (0 is the first move), or nil when the board
     /// shows the game as it is now. Looking back never changes the real game.
     private(set) var viewedMoveIndex: Int?
+    /// The grade of every move, the bot's too, filled in as the engine finishes.
+    let moveGrades: MoveGradesModel
 
     /// True while the board shows an earlier move instead of the game as it is now.
     var isViewingEarlierMove: Bool {
@@ -93,12 +95,16 @@ final class GameModel {
     /// look at your move. Tests set this to zero.
     private let botThinkingTime: Duration
 
+    /// - parameter grader: grades every move. The app hands in one that uses
+    ///   Stockfish; without one, moves aren't graded.
     init(
         game: ChessGame = ChessGame(), setup: GameSetup = .passAndPlay,
         botThinkingTime: Duration = .milliseconds(800),
-        makeOpponent: @escaping (Int) -> any Opponent = { FirstLegalMoveOpponent(rating: $0) }
+        makeOpponent: @escaping (Int) -> any Opponent = { FirstLegalMoveOpponent(rating: $0) },
+        grader: MoveGrader? = nil
     ) {
         self.game = game
+        moveGrades = MoveGradesModel(grader: grader)
         self.setup = setup
         self.botThinkingTime = botThinkingTime
         self.makeOpponent = makeOpponent
@@ -127,7 +133,10 @@ final class GameModel {
     func tap(_ square: BoardSquare) {
         guard !isViewingEarlierMove, !isBotsTurn else { return }
         if let selectedSquare, highlightedSquares.contains(square) {
-            game.move(from: selectedSquare, to: square)
+            let before = game
+            if game.move(from: selectedSquare, to: square) {
+                moveGrades.gradeMove(at: game.moveHistory.count - 1, before: before, after: game)
+            }
             self.selectedSquare = nil
         } else if square != selectedSquare, game.piece(at: square)?.side == game.sideToMove {
             selectedSquare = square
@@ -158,6 +167,8 @@ final class GameModel {
         if let botSide = setup.botSide, game.sideToMove == botSide {
             game.undo()
         }
+        // The taken-back moves' grades go too.
+        moveGrades.forgetMoves(from: game.moveHistory.count)
         // The selected piece may belong to the wrong player now, so start fresh.
         selectedSquare = nil
         botFailed = false
@@ -196,7 +207,12 @@ final class GameModel {
                 // Make sure it's still the position the bot was thinking about, and
                 // nobody resigned meanwhile.
                 guard isStillBotsTurn(at: position) else { return }
-                if game.move(engineMove: move) { return }
+                if game.move(engineMove: move) {
+                    // The bot's moves are graded too, so you can see when it slipped up.
+                    moveGrades.gradeMove(
+                        at: game.moveHistory.count - 1, before: position, after: game)
+                    return
+                }
             } catch is CancellationError {
                 // The position changed while it was thinking. Nothing to do.
                 return
@@ -233,6 +249,7 @@ final class GameModel {
             opponent = Self.opponent(for: newSetup, using: makeOpponent)
         }
         game = ChessGame()
+        moveGrades.forgetMoves(from: 0)
         selectedSquare = nil
         viewedMoveIndex = nil
         botFailed = false
