@@ -6,17 +6,30 @@ import Testing
 // pretend engine with made-up scores (from White's point of view, as always). The last
 // ones start the real Stockfish.
 
-/// A pretend engine that answers from a list, and remembers which positions it was asked about.
+/// One question the grader asked the engine.
+private struct Question: Equatable {
+    let fen: String
+    let count: Int
+    let depth: Int
+    let priority: SearchPriority
+}
+
+/// A pretend engine that answers from a list, and remembers what it was asked.
 private actor PretendRanker: MoveRanker {
     private let answers: [String: [CandidateMove]]
-    private(set) var askedAbout: [String] = []
+    private(set) var questions: [Question] = []
+
+    /// The positions it was asked about, in order.
+    var askedAbout: [String] { questions.map(\.fen) }
 
     init(answers: [String: [CandidateMove]]) {
         self.answers = answers
     }
 
-    func rankedMoves(fen: String, count: Int, depth: Int) async throws -> [CandidateMove] {
-        askedAbout.append(fen)
+    func rankedMoves(fen: String, count: Int, depth: Int, priority: SearchPriority)
+        async throws -> [CandidateMove]
+    {
+        questions.append(Question(fen: fen, count: count, depth: depth, priority: priority))
         return Array((answers[fen] ?? []).prefix(count))
     }
 }
@@ -62,6 +75,53 @@ private func playing(_ engineMove: String, in game: ChessGame) throws -> ChessGa
     // From +30 to -100 for White: about 12% lost.
     #expect(grade == .mistake)
     #expect(await ranker.askedAbout == [start.fen, afterF3.fen])
+}
+
+@Test func bothPositionsAreAskedAboutWithTheSharedSearch() async throws {
+    // The same search the eval bar asks for, so Stockfish can answer it once for both.
+    // Grades wait behind the bot and the eval bar.
+    let start = ChessGame()
+    let afterF3 = try playing("f2f3", in: start)
+    let ranker = PretendRanker(answers: [
+        start.fen: [
+            CandidateMove(move: "e2e4", evaluation: .centipawns(30)),
+            CandidateMove(move: "d2d4", evaluation: .centipawns(25)),
+        ],
+        afterF3.fen: [
+            CandidateMove(move: "e7e5", evaluation: .centipawns(-100)),
+            CandidateMove(move: "d7d5", evaluation: .centipawns(-90)),
+        ],
+    ])
+
+    _ = try await MoveGrader(ranker: ranker).grade(before: start, after: afterF3)
+
+    let shared = { (fen: String) in
+        Question(
+            fen: fen, count: SharedSearch.lineCount, depth: SharedSearch.depth,
+            priority: .grading)
+    }
+    #expect(await ranker.questions == [shared(start.fen), shared(afterF3.fen)])
+}
+
+@Test func moveOutsideTheTopTwoIsScoredByTheBestReplyNotTheSecond() async throws {
+    // The search of the new position lists two replies. The move is judged by the best
+    // one: Black answers 1. f3 with e5, so White is -100, not -40.
+    let start = ChessGame()
+    let afterF3 = try playing("f2f3", in: start)
+    let ranker = PretendRanker(answers: [
+        start.fen: [
+            CandidateMove(move: "e2e4", evaluation: .centipawns(30)),
+            CandidateMove(move: "d2d4", evaluation: .centipawns(25)),
+        ],
+        afterF3.fen: [
+            CandidateMove(move: "e7e5", evaluation: .centipawns(-100)),
+            CandidateMove(move: "a7a6", evaluation: .centipawns(-40)),
+        ],
+    ])
+
+    let grade = try await MoveGrader(ranker: ranker).grade(before: start, after: afterF3)
+
+    #expect(grade == .mistake)
 }
 
 @Test func checkmateIsScoredByTheRulesNotTheEngine() async throws {

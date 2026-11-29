@@ -6,7 +6,9 @@ extension Tag {
     @Tag static var engine: Self
 }
 
-@Suite(.tags(.engine), .timeLimit(.minutes(1)))
+/// One test at a time: they all share one Stockfish, so they'd only wait for each other
+/// anyway, and some of them count the searches it was sent.
+@Suite(.tags(.engine), .timeLimit(.minutes(1)), .serialized)
 struct StockfishEngineTests {
     @Test func startingPositionIsRoughlyEqual() async throws {
         let engine = try await startedEngine()
@@ -101,7 +103,8 @@ struct StockfishEngineTests {
         let engine = try await startedEngine()
         var answers: [EngineAnalysis] = []
         for try await answer in engine.analyses(
-            fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", depth: 10)
+            fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", depth: 10,
+            lineCount: 1, priority: .evaluationBar)
         {
             answers.append(answer)
         }
@@ -118,7 +121,8 @@ struct StockfishEngineTests {
         let engine = try await startedEngine()
         // Depth 40 would take far longer than this test's time limit if it kept going.
         for try await _ in engine.analyses(
-            fen: "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3", depth: 40)
+            fen: "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3", depth: 40,
+            lineCount: 1, priority: .evaluationBar)
         {
             break  // The first rough answer is enough.
         }
@@ -167,7 +171,8 @@ struct StockfishEngineTests {
     @Test func rankedMovesListsSeveralLegalMovesBestFirst() async throws {
         // After 1. e4 d5 2. Qg4?? the bishop takes the queen, so Bxg4 is far ahead.
         let fen = "rnbqkbnr/ppp1pppp/8/3p4/4P1Q1/8/PPPP1PPP/RNB1KBNR b KQkq - 1 2"
-        let moves = try await startedEngine().rankedMoves(fen: fen, count: 6, depth: 10)
+        let moves = try await startedEngine().rankedMoves(
+            fen: fen, count: 6, depth: 10, priority: .opponent)
 
         #expect(moves.count == 6)
         #expect(moves.first?.move == "c8g4")
@@ -184,7 +189,8 @@ struct StockfishEngineTests {
     @Test func listingTopMovesDoesNotSlowTheAnalysisAfterIt() async throws {
         // The bot asks for many lines, the eval bar for one. That setting must reset.
         let engine = try await startedEngine()
-        _ = try await engine.rankedMoves(fen: ChessGame().fen, count: 8, depth: 8)
+        _ = try await engine.rankedMoves(
+            fen: ChessGame().fen, count: 8, depth: 8, priority: .opponent)
 
         let analysis = try await engine.analyze(fen: ChessGame().fen, depth: 8)
         #expect(analysis.candidates.count == 1)

@@ -56,10 +56,6 @@ struct SearchTimingReport {
     /// How many times every search is timed. More rounds, steadier numbers.
     static let rounds = 4
 
-    /// How deep the eval bar looks. It lives in the app (`AnalysisModel.depth`), which
-    /// this package can't see, so keep the two the same.
-    static let evalBarDepth = 12
-
     /// One kind of search, with a short name for its column.
     private struct Kind {
         let name: String
@@ -69,25 +65,29 @@ struct SearchTimingReport {
     private static let kinds: [Kind] = [
         Kind(name: "Bot 60@8") { engine, game in
             _ = try await engine.rankedMoves(
-                fen: game.fen, count: 60, depth: BeginnerOpponent.depth)
+                fen: game.fen, count: 60, depth: BeginnerOpponent.depth, priority: .opponent)
         },
         Kind(name: "Bot 40@8") { engine, game in
-            _ = try await engine.rankedMoves(fen: game.fen, count: 40, depth: 8)
+            _ = try await engine.rankedMoves(
+                fen: game.fen, count: 40, depth: 8, priority: .opponent)
         },
         Kind(name: "Bot 60@6") { engine, game in
-            _ = try await engine.rankedMoves(fen: game.fen, count: 60, depth: 6)
+            _ = try await engine.rankedMoves(
+                fen: game.fen, count: 60, depth: 6, priority: .opponent)
         },
         Kind(name: "Bot 60@4") { engine, game in
-            _ = try await engine.rankedMoves(fen: game.fen, count: 60, depth: 4)
+            _ = try await engine.rankedMoves(
+                fen: game.fen, count: 60, depth: 4, priority: .opponent)
         },
         Kind(name: "SF 1320") { engine, game in
             _ = try await StockfishOpponent(engine: engine, rating: 1320).chooseMove(in: game)
         },
-        Kind(name: "Eval bar") { engine, game in
-            _ = try await engine.analyze(fen: game.fen, depth: SearchTimingReport.evalBarDepth)
-        },
-        Kind(name: "Grader") { engine, game in
-            _ = try await engine.rankedMoves(fen: game.fen, count: 2, depth: MoveGrader.depth)
+        // The search the eval bar and the grader share. Asked as `.opponent`, the one
+        // kind that's never shared, so every try really searches.
+        Kind(name: "Shared") { engine, game in
+            _ = try await engine.rankedMoves(
+                fen: game.fen, count: SharedSearch.lineCount, depth: SharedSearch.depth,
+                priority: .opponent)
         },
     ]
 
@@ -101,7 +101,8 @@ struct SearchTimingReport {
         // Legal moves in each position: asking for 60 lines gets one line per move.
         var legalMoves: [Int] = []
         for game in games {
-            let lines = try await engine.rankedMoves(fen: game.fen, count: 60, depth: 1)
+            let lines = try await engine.rankedMoves(
+                fen: game.fen, count: 60, depth: 1, priority: .opponent)
             legalMoves.append(lines.count)
         }
 
@@ -121,9 +122,8 @@ struct SearchTimingReport {
         }
 
         show("\nMilliseconds per search, the median of \(Self.rounds) tries.")
-        show("\"Bot 60@8\" is 60 lines at depth 8. Eval bar is 1 line at depth 12;")
-        show("Grader is 2 lines at depth 12. The grader's extra search (your move,")
-        show("when it isn't in the top 2) costs about the same as an eval bar.\n")
+        show("\"Bot 60@8\" is 60 lines at depth 8. Shared is 2 lines at depth 12: the")
+        show("one search per position that the eval bar and the grader share.\n")
         show(Self.row(["Position", "moves"] + Self.kinds.map(\.name)))
         for (index, position) in Self.positions.enumerated() {
             let medians = times.map { Self.format(Self.median($0[index])) }
@@ -132,6 +132,59 @@ struct SearchTimingReport {
         let everyTime = times.map { $0.flatMap { $0 } }
         show(Self.row(["Median", ""] + everyTime.map { Self.format(Self.median($0)) }))
         show(Self.row(["Slowest", ""] + everyTime.map { Self.format($0.max() ?? 0) }))
+    }
+
+    /// How long the bot's move takes when a grade is already running: the bot interrupts
+    /// it. Before priorities, the bot waited for the whole grade first.
+    @Test func printHowLongTheBotWaitsBehindAGrade() async throws {
+        let engine = try await startedEngine()
+        _ = try await engine.analyze(fen: ChessGame().fen, depth: 8)
+
+        var botTimes: [Double] = []
+        var gradeTimes: [Double] = []
+        for _ in 0..<Self.rounds {
+            for game in try Self.positions.map({ try #require(ChessGame(fen: $0.fen)) }) {
+                let (started, startedContinuation) = AsyncStream<Void>.makeStream()
+                let grade = Task {
+                    try await Self.milliseconds {
+                        _ = try await engine.analyze(
+                            fen: game.fen, depth: SharedSearch.depth,
+                            lineCount: SharedSearch.lineCount, priority: .grading
+                        ) { _ in startedContinuation.yield() }
+                    }
+                }
+                for await _ in started { break }
+                botTimes.append(
+                    try await Self.milliseconds {
+                        _ = try await engine.rankedMoves(
+                            fen: game.fen, count: 60, depth: BeginnerOpponent.depth,
+                            priority: .opponent)
+                    })
+                gradeTimes.append(try await grade.value)
+            }
+        }
+
+        show("\nA grade (2 lines at depth 12) is running when the bot (60 lines at depth")
+        show("8) asks. Milliseconds from asking to answer, over every position and try.\n")
+        show(Self.row(["", "Bot", "Grade"]))
+        show(
+            Self.row([
+                "Median", Self.format(Self.median(botTimes)),
+                Self.format(Self.median(gradeTimes)),
+            ]))
+        show(
+            Self.row([
+                "Slowest", Self.format(botTimes.max() ?? 0),
+                Self.format(gradeTimes.max() ?? 0),
+            ]))
+    }
+
+    private static func milliseconds(_ work: () async throws -> Void) async throws -> Double {
+        let clock = ContinuousClock()
+        let start = clock.now
+        try await work()
+        let parts = (clock.now - start).components
+        return Double(parts.seconds) * 1000 + Double(parts.attoseconds) / 1e15
     }
 
     private static func time(

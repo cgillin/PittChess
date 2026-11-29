@@ -3,7 +3,7 @@
 /// Every search says which strength it wants, and the engine sets it before that
 /// search starts. So a weakened opponent's setting can never leak into the eval bar's
 /// analysis, or the other way round, even though they share one Stockfish.
-public enum EngineStrength: Sendable, Equatable {
+public enum EngineStrength: Sendable, Hashable {
     /// Stockfish at its best. The eval bar and grading always use this.
     case full
 

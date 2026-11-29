@@ -8,7 +8,9 @@ import Testing
 
 /// A pretend engine that likes 1. e4 and 1. d4 about equally, and knows nothing else.
 private struct PretendRanker: MoveRanker {
-    func rankedMoves(fen: String, count: Int, depth: Int) async throws -> [CandidateMove] {
+    func rankedMoves(fen: String, count: Int, depth: Int, priority: SearchPriority)
+        async throws -> [CandidateMove]
+    {
         guard fen == ChessGame().fen else { return [] }
         return [
             CandidateMove(move: "e2e4", evaluation: .centipawns(30)),

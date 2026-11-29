@@ -5,10 +5,6 @@
 public struct MoveGrader: Sendable {
     private let ranker: any MoveRanker
 
-    /// How far ahead the engine looks when grading. The same depth as the eval bar:
-    /// quick on an iPhone XR, and deep enough to see simple tactics.
-    public static let depth = 12
-
     /// - parameter ranker: the engine. In the app, the one Stockfish everything shares.
     public init(ranker: any MoveRanker) {
         self.ranker = ranker
@@ -20,10 +16,13 @@ public struct MoveGrader: Sendable {
     /// second shows whether the best was the only good one. If the played move is one
     /// of those two, its score is already known. Otherwise the engine looks at `after`.
     ///
+    /// Both are the eval bar's search of that position (`SharedSearch`), so the engine
+    /// usually has the answer already, or searches once for both.
+    ///
     /// - throws: `EngineError.noEvaluation` if the engine had nothing to say, or
     ///   whatever the engine throws (`CancellationError` if the task was cancelled).
     public func grade(before: ChessGame, after: ChessGame) async throws -> Grade {
-        let topMoves = try await ranker.rankedMoves(fen: before.fen, count: 2, depth: Self.depth)
+        let topMoves = try await sharedSearch(of: before)
         guard let best = topMoves.first else { throw EngineError.noEvaluation }
         let secondBest = topMoves.dropFirst().first
 
@@ -49,8 +48,19 @@ public struct MoveGrader: Sendable {
                 return candidate.evaluation
             }
         }
-        let replies = try await ranker.rankedMoves(fen: after.fen, count: 1, depth: Self.depth)
+        // The best reply's score is how good `after` is. This search looks one half-move
+        // further ahead than the one that scored the top moves (it starts a move later),
+        // so the two don't agree exactly; `MoveClassifier` allows for that.
+        let replies = try await sharedSearch(of: after)
         guard let bestReply = replies.first else { throw EngineError.noEvaluation }
         return bestReply.evaluation
+    }
+
+    /// The top moves in `game`, from the search it shares with the eval bar. Grades wait
+    /// behind the bot and the eval bar.
+    private func sharedSearch(of game: ChessGame) async throws -> [CandidateMove] {
+        try await ranker.rankedMoves(
+            fen: game.fen, count: SharedSearch.lineCount, depth: SharedSearch.depth,
+            priority: .grading)
     }
 }
