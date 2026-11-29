@@ -34,6 +34,13 @@ struct SearchQueue<Waiter> {
         return entries.remove(at: index).waiter
     }
 
+    /// Takes out every waiting search that `matches`, in the order they were added.
+    mutating func removeAll(where matches: (Waiter) -> Bool) -> [Waiter] {
+        let removed = entries.filter { matches($0.waiter) }.map(\.waiter)
+        entries.removeAll { matches($0.waiter) }
+        return removed
+    }
+
     /// Where the next search is. The queue is only ever a few searches long, so looking
     /// through all of them is quick.
     private var nextIndex: Int? {

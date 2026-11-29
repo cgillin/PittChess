@@ -96,7 +96,7 @@ struct SearchTimingReport {
         let games = try Self.positions.map { try #require(ChessGame(fen: $0.fen)) }
 
         // The first search after starting is slower while Stockfish settles in.
-        _ = try await engine.analyze(fen: ChessGame().fen, depth: 8)
+        _ = try await engine.analyze(fen: ChessGame().fen, depth: 8, priority: .evaluationBar)
 
         // Legal moves in each position: asking for 60 lines gets one line per move.
         var legalMoves: [Int] = []
@@ -138,7 +138,7 @@ struct SearchTimingReport {
     /// it. Before priorities, the bot waited for the whole grade first.
     @Test func printHowLongTheBotWaitsBehindAGrade() async throws {
         let engine = try await startedEngine()
-        _ = try await engine.analyze(fen: ChessGame().fen, depth: 8)
+        _ = try await engine.analyze(fen: ChessGame().fen, depth: 8, priority: .evaluationBar)
 
         var botTimes: [Double] = []
         var gradeTimes: [Double] = []

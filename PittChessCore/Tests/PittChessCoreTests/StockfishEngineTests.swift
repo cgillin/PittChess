@@ -13,7 +13,8 @@ struct StockfishEngineTests {
     @Test func startingPositionIsRoughlyEqual() async throws {
         let engine = try await startedEngine()
         let analysis = try await engine.analyze(
-            fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", depth: 10)
+            fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", depth: 10,
+            priority: .evaluationBar)
 
         guard case .centipawns(let centipawns) = analysis.evaluation else {
             Issue.record("Expected a centipawn score, got \(analysis.evaluation)")
@@ -27,7 +28,8 @@ struct StockfishEngineTests {
     @Test func whiteUpAQueenIsClearlyBetterForWhite() async throws {
         // Black's queen is gone; everything else is where it started.
         let analysis = try await startedEngine().analyze(
-            fen: "rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", depth: 10)
+            fen: "rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", depth: 10,
+            priority: .evaluationBar)
         #expect(Self.whitePointOfView(analysis.evaluation) > 500)
     }
 
@@ -35,14 +37,15 @@ struct StockfishEngineTests {
         // The sign flip, checked end to end: Black to move, Black is winning,
         // so the score we store must be negative.
         let analysis = try await startedEngine().analyze(
-            fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR b KQkq - 0 1", depth: 10)
+            fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR b KQkq - 0 1", depth: 10,
+            priority: .evaluationBar)
         #expect(Self.whitePointOfView(analysis.evaluation) < -500)
     }
 
     @Test func backRankMateInOneIsFound() async throws {
         // White plays Re8#: the black king is stuck behind its own pawns.
         let analysis = try await startedEngine().analyze(
-            fen: "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1", depth: 10)
+            fen: "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1", depth: 10, priority: .evaluationBar)
         #expect(analysis.evaluation == .mate(winner: .white, moves: 1))
         #expect(analysis.bestMove == "e1e8")
     }
@@ -50,7 +53,8 @@ struct StockfishEngineTests {
     @Test func checkmatedPositionHasNoBestMove() async throws {
         // After Fool's Mate: White to move and already checkmated.
         let analysis = try await startedEngine().analyze(
-            fen: "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3", depth: 10)
+            fen: "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3", depth: 10,
+            priority: .evaluationBar)
         #expect(analysis.evaluation == .mate(winner: .black, moves: 0))
         #expect(analysis.bestMove == nil)
     }
@@ -58,7 +62,7 @@ struct StockfishEngineTests {
     @Test func brokenPositionIsRejectedBeforeReachingStockfish() async throws {
         let engine = try await startedEngine()
         await #expect(throws: EngineError.invalidPosition("not a position")) {
-            try await engine.analyze(fen: "not a position", depth: 10)
+            try await engine.analyze(fen: "not a position", depth: 10, priority: .evaluationBar)
         }
     }
 
@@ -67,14 +71,14 @@ struct StockfishEngineTests {
         let deepSearch = Task {
             try await engine.analyze(
                 fen: "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
-                depth: 40)
+                depth: 40, priority: .evaluationBar)
         }
         deepSearch.cancel()
         await #expect(throws: CancellationError.self) { try await deepSearch.value }
 
         // The engine must still answer normally afterward.
         let analysis = try await engine.analyze(
-            fen: "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1", depth: 10)
+            fen: "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1", depth: 10, priority: .evaluationBar)
         #expect(analysis.bestMove == "e1e8")
     }
 
@@ -90,7 +94,8 @@ struct StockfishEngineTests {
         var searches: [Task<EngineAnalysis, any Error>] = []
         for fen in positions {
             searches.last?.cancel()
-            searches.append(Task { try await engine.analyze(fen: fen, depth: 12) })
+            searches.append(
+                Task { try await engine.analyze(fen: fen, depth: 12, priority: .evaluationBar) })
             try await Task.sleep(for: .milliseconds(30))
         }
 
@@ -129,7 +134,7 @@ struct StockfishEngineTests {
 
         // The next search only gets its turn once Stockfish has really stopped.
         let analysis = try await engine.analyze(
-            fen: "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1", depth: 10)
+            fen: "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1", depth: 10, priority: .evaluationBar)
         #expect(analysis.bestMove == "e1e8")
     }
 
@@ -138,7 +143,7 @@ struct StockfishEngineTests {
         // be the best move's: here, mate in one with Re8#.
         let analysis = try await startedEngine().analyze(
             fen: "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1", depth: 10,
-            strength: .limited(rating: 1320))
+            strength: .limited(rating: 1320), priority: .opponent)
         #expect(analysis.evaluation == .mate(winner: .white, moves: 1))
         #expect(analysis.bestMove != nil)
     }
@@ -164,7 +169,8 @@ struct StockfishEngineTests {
 
         // After 1. e4 d5 2. Qg4?? the bishop takes the queen. Full strength always sees it.
         let analysis = try await engine.analyze(
-            fen: "rnbqkbnr/ppp1pppp/8/3p4/4P1Q1/8/PPPP1PPP/RNB1KBNR b KQkq - 1 2", depth: 12)
+            fen: "rnbqkbnr/ppp1pppp/8/3p4/4P1Q1/8/PPPP1PPP/RNB1KBNR b KQkq - 1 2", depth: 12,
+            priority: .evaluationBar)
         #expect(analysis.bestMove == "c8g4")
     }
 
@@ -192,7 +198,8 @@ struct StockfishEngineTests {
         _ = try await engine.rankedMoves(
             fen: ChessGame().fen, count: 8, depth: 8, priority: .opponent)
 
-        let analysis = try await engine.analyze(fen: ChessGame().fen, depth: 8)
+        let analysis = try await engine.analyze(
+            fen: ChessGame().fen, depth: 8, priority: .evaluationBar)
         #expect(analysis.candidates.count == 1)
     }
 
@@ -212,7 +219,7 @@ struct StockfishEngineTests {
         // walks along the back rank looking for a rook, runs off the board, and crashes
         // the app. `ChessGame.fen` drops the stale right before Stockfish sees it.
         let analysis = try await startedEngine().analyze(
-            fen: "4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 w K - 0 1", depth: 8)
+            fen: "4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 w K - 0 1", depth: 8, priority: .evaluationBar)
         #expect(analysis.bestMove != nil)
     }
 
@@ -228,7 +235,8 @@ struct StockfishEngineTests {
 @Test func engineMustBeStartedFirst() async throws {
     let engine = StockfishEngine()
     await #expect(throws: EngineError.notStarted) {
-        try await engine.analyze(fen: "4k3/8/8/8/8/8/8/4K3 w - - 0 1", depth: 1)
+        try await engine.analyze(
+            fen: "4k3/8/8/8/8/8/8/4K3 w - - 0 1", depth: 1, priority: .evaluationBar)
     }
 }
 

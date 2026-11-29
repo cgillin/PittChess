@@ -11,7 +11,8 @@ public protocol PositionAnalyzer: Sendable {
     /// search goes deeper. Stopping reading early stops the search.
     ///
     /// A position already searched with the same settings may get just the finished
-    /// answer, shared from that search.
+    /// answer, shared from that search. If the bot's move interrupts the search, the
+    /// rounds start over from a rough answer.
     ///
     /// - parameter priority: who's asking, which decides its place in the engine's queue.
     func analyses(fen: String, depth: Int, lineCount: Int, priority: SearchPriority)

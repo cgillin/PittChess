@@ -40,10 +40,25 @@ import Testing
     #expect(queue.isEmpty)
 }
 
-@Test func onlyTheBotInterruptsAndOnlyGrades() {
+@Test func onlyTheBotInterruptsAndOnlyOtherKindsOfSearch() {
     #expect(SearchPriority.opponent.interrupts(.grading))
-    #expect(!SearchPriority.opponent.interrupts(.evaluationBar))
+    #expect(SearchPriority.opponent.interrupts(.evaluationBar))
     #expect(!SearchPriority.opponent.interrupts(.opponent))
     #expect(!SearchPriority.evaluationBar.interrupts(.grading))
     #expect(!SearchPriority.grading.interrupts(.grading))
+}
+
+@Test func searchesForOnePositionCanBeTakenOutOfLineTogether() {
+    // When a search of a position finishes, every search waiting for that same
+    // position is answered at once, wherever it stood in line.
+    var queue = SearchQueue<String>()
+    queue.add("grade after e4", priority: .grading, order: 0)
+    queue.add("grade after d4", priority: .grading, order: 1)
+    queue.add("eval bar after e4", priority: .evaluationBar, order: 2)
+
+    let answered = queue.removeAll { $0.hasSuffix("after e4") }
+
+    #expect(answered == ["grade after e4", "eval bar after e4"])
+    #expect(queue.count == 1)
+    #expect(queue.removeNext() == "grade after d4")
 }

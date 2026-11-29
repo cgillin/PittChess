@@ -17,10 +17,10 @@ public enum SearchPriority: Int, Comparable, Sendable {
     }
 
     /// Whether a search of this priority stops a `running` search, which then waits
-    /// for another turn and starts over. Only the bot does, and only to a grade: a grade
-    /// can wait, and the eval bar is quick.
+    /// for another turn and starts over. Only the bot does, to a grade or the eval bar:
+    /// the player is waiting for the bot's move, and both of those can start over after it.
     func interrupts(_ running: SearchPriority) -> Bool {
-        self == .opponent && running == .grading
+        self == .opponent && running != .opponent
     }
 
     /// Whether this search's answer can be shared with another search of the same
