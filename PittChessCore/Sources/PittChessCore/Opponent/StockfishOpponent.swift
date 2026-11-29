@@ -21,8 +21,10 @@ public struct StockfishOpponent: Opponent {
 
     public func chooseMove(in game: ChessGame) async throws -> String {
         try await engine.start()
+        // The player is waiting, so this search goes ahead of everything else.
         let analysis = try await engine.analyze(
-            fen: game.fen, depth: Self.depth, strength: .limited(rating: rating))
+            fen: game.fen, depth: Self.depth, strength: .limited(rating: rating),
+            priority: .opponent)
         guard let move = analysis.bestMove else { throw EngineError.noMove }
         return move
     }

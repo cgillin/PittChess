@@ -27,8 +27,9 @@ public struct BeginnerOpponent: Opponent {
     }
 
     public func chooseMove(in game: ChessGame) async throws -> String {
+        // The player is waiting, so this search goes ahead of everything else.
         let candidates = try await ranker.rankedMoves(
-            fen: game.fen, count: style.lineCount, depth: Self.depth)
+            fen: game.fen, count: style.lineCount, depth: Self.depth, priority: .opponent)
         var generator = SystemRandomNumberGenerator()
         guard
             let move = BeginnerMovePicker.chooseMove(

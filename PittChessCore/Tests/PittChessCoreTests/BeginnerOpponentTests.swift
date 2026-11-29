@@ -295,11 +295,15 @@ private let weighted = [
 private actor PretendRanker: MoveRanker {
     let moves: [CandidateMove]
     private(set) var countsAsked: [Int] = []
+    private(set) var prioritiesAsked: [SearchPriority] = []
 
     init(moves: [CandidateMove]) { self.moves = moves }
 
-    func rankedMoves(fen: String, count: Int, depth: Int) async throws -> [CandidateMove] {
+    func rankedMoves(fen: String, count: Int, depth: Int, priority: SearchPriority)
+        async throws -> [CandidateMove]
+    {
         countsAsked.append(count)
+        prioritiesAsked.append(priority)
         return Array(moves.prefix(count))
     }
 }
@@ -315,6 +319,8 @@ private actor PretendRanker: MoveRanker {
 
     #expect(move == "g1f3")
     #expect(await ranker.countsAsked == [4])
+    // The player is waiting for the bot, so its search goes first.
+    #expect(await ranker.prioritiesAsked == [.opponent])
 }
 
 @Test func beginnerOpponentHasNoMoveWhenStockfishListsNone() async throws {

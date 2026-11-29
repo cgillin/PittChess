@@ -73,7 +73,8 @@ struct BotStrengthReport {
             for _ in 0..<Self.pliesPerGame where game.outcome == nil {
                 // Every legal move, scored the way the bot sees them.
                 let candidates = try await engine.rankedMoves(
-                    fen: game.fen, count: 60, depth: BeginnerOpponent.depth)
+                    fen: game.fen, count: 60, depth: BeginnerOpponent.depth,
+                    priority: .opponent)
                 let mover = game.sideToMove
                 let winPercents = Dictionary(
                     uniqueKeysWithValues: candidates.map {

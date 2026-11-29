@@ -10,6 +10,8 @@ import Testing
 private actor PretendAnalyzer: PositionAnalyzer {
     let answers: [EngineAnalysis]
     private(set) var askedFENs: [String] = []
+    /// The depth, line count and priority of each search, in the order asked.
+    private(set) var askedSettings: [SearchSettings] = []
 
     /// The bar's score each time the model asked for the next round, so a test can see
     /// what was on screen in the middle of a search. Only filled in for a watched model.
@@ -28,28 +30,37 @@ private actor PretendAnalyzer: PositionAnalyzer {
 
     func start() async throws {}
 
-    nonisolated func analyses(fen: String, depth: Int)
+    nonisolated func analyses(fen: String, depth: Int, lineCount: Int, priority: SearchPriority)
         -> AsyncThrowingStream<EngineAnalysis, any Error>
     {
         // `unfolding` hands out one round each time the model asks for the next one,
         // so the model has finished with a round before the next one arrives.
         let rounds = RoundCounter()
+        let settings = SearchSettings(depth: depth, lineCount: lineCount, priority: priority)
         return AsyncThrowingStream {
             let round = await rounds.next()
-            if round == 0 { await self.remember(fen) }
+            if round == 0 { await self.remember(fen, settings) }
             await self.lookAtTheBar()
             return round < self.answers.count ? self.answers[round] : nil
         }
     }
 
-    private func remember(_ fen: String) {
+    private func remember(_ fen: String, _ settings: SearchSettings) {
         askedFENs.append(fen)
+        askedSettings.append(settings)
     }
 
     private func lookAtTheBar() async {
         guard let watchedModel else { return }
         barWhileSearching.append(await watchedModel.evaluation)
     }
+}
+
+/// How a search was asked for.
+private struct SearchSettings: Equatable {
+    let depth: Int
+    let lineCount: Int
+    let priority: SearchPriority
 }
 
 /// Counts the rounds of one search.
@@ -68,7 +79,9 @@ private actor RoundCounter {
 private struct FailingSearchAnalyzer: PositionAnalyzer {
     func start() async throws {}
 
-    func analyses(fen: String, depth: Int) -> AsyncThrowingStream<EngineAnalysis, any Error> {
+    func analyses(fen: String, depth: Int, lineCount: Int, priority: SearchPriority)
+        -> AsyncThrowingStream<EngineAnalysis, any Error>
+    {
         AsyncThrowingStream { $0.finish(throwing: EngineError.noEvaluation) }
     }
 }
@@ -79,7 +92,9 @@ private struct BrokenAnalyzer: PositionAnalyzer {
         throw EngineError.missingNetworkFile("nn-1111cefa1111.nnue")
     }
 
-    func analyses(fen: String, depth: Int) -> AsyncThrowingStream<EngineAnalysis, any Error> {
+    func analyses(fen: String, depth: Int, lineCount: Int, priority: SearchPriority)
+        -> AsyncThrowingStream<EngineAnalysis, any Error>
+    {
         AsyncThrowingStream { $0.finish(throwing: EngineError.notStarted) }
     }
 }
@@ -94,6 +109,19 @@ private struct BrokenAnalyzer: PositionAnalyzer {
 
     #expect(model.evaluation == .centipawns(35))
     #expect(await analyzer.askedFENs == [ChessGame().fen])
+}
+
+@MainActor @Test func barAsksForTheSearchItSharesWithTheGrader() async {
+    // Same depth and line count as the grader, so the engine searches each position
+    // once for both. It waits for the bot's move, but goes ahead of grades.
+    let analyzer = PretendAnalyzer(rounds: [(12, .centipawns(35))])
+    let model = AnalysisModel(analyzer: analyzer)
+
+    await model.update(for: ChessGame())
+
+    let shared = SearchSettings(
+        depth: SharedSearch.depth, lineCount: SharedSearch.lineCount, priority: .evaluationBar)
+    #expect(await analyzer.askedSettings == [shared])
 }
 
 @MainActor @Test func barWaitsForTheFinishedAnswer() async {

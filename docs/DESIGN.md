@@ -191,6 +191,12 @@ Each step ≈ an evening or two. Something visible from step 1.
 
 Steps 0–1 are the steepest: Xcode, Swift, and the board all at once. Budget 2–3 evenings for step 1.
 
+## Later list
+
+Good ideas that aren't in a step yet. Pick one up only after the step in progress is done.
+
+- **Brilliant moves.** A "great" move (§3) that also gives up material on purpose: a sound sacrifice. Stockfish still decides the move is the only good one; a fact finder decides it's a sacrifice (the mover is still down material a few half-moves into Stockfish's best line, so it isn't just a trade that wins the piece straight back). Best added after step 6, building on its material facts. Expect it to be rare at beginner levels.
+
 ## Hardest parts / where we'll get stuck
 
 1. **Xcode setup & code signing** — getting the app onto the phone trips up everyone the first time. That's why it's step 0.

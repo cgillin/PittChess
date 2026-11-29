@@ -9,8 +9,14 @@ import Foundation
 ///
 /// **Only one Stockfish can run per app.** ChessKitEngine talks to it through the app's
 /// own input and output streams, so a second one would steal the first one's answers.
-/// Everything that needs the engine (the eval bar and the computer opponent) shares
-/// this one, and its queue keeps them from talking over each other.
+/// Everything that needs the engine (the eval bar, the computer opponent, and the
+/// grader) shares this one, and its queue keeps them from talking over each other.
+///
+/// The queue goes by `SearchPriority`: the bot's move first, then the eval bar, then
+/// grades. The bot even interrupts a running grade or eval bar search, which starts
+/// over later.
+/// The eval bar and the grader ask for the same search of a position (`SharedSearch`),
+/// so a finished one is remembered and handed to the second asker.
 public actor StockfishEngine {
     private let connection = StockfishConnection()
     private var responses: AsyncStream<EngineResponse>.Iterator
@@ -20,11 +26,24 @@ public actor StockfishEngine {
 
     // The queue of searches. Only the search holding the turn talks to Stockfish.
     private var isSearching = false
-    private var waitingSearches: [CheckedContinuation<Void, Never>] = []
+    private var waitingSearches = SearchQueue<WaitingSearch>()
     private var nextSearchID = 0
-    private var currentSearchID: Int?
-    /// Searches waiting for their turn. Cancelling one removes it, so it's skipped.
-    private var waitingSearchIDs: Set<Int> = []
+    /// The search talking to Stockfish right now.
+    private var currentSearch: (id: Int, priority: SearchPriority)?
+    /// True once a more urgent search has asked the current one to stop and make way.
+    private var isCurrentSearchInterrupted = false
+    /// Searches that haven't finished and weren't cancelled. Cancelling one removes it,
+    /// so it's skipped when its turn comes.
+    private var liveSearchIDs: Set<Int> = []
+
+    /// Finished searches the eval bar and the grader can share.
+    private var finishedSearches = SearchCache()
+
+    /// How many searches were sent to Stockfish. A shared answer doesn't count. For tests.
+    private(set) var searchesSent = 0
+
+    /// How many searches are waiting for their turn. For tests.
+    var waitingSearchCount: Int { waitingSearches.count }
 
     /// How many "isready" questions Stockfish hasn't answered yet.
     private var unansweredReadyChecks = 0
@@ -99,13 +118,19 @@ public actor StockfishEngine {
     ///
     /// Stopping early (say, the player moved again, so the task reading this was
     /// cancelled) tells Stockfish to stop.
-    public nonisolated func analyses(fen: String, depth: Int)
-        -> AsyncThrowingStream<EngineAnalysis, any Error>
-    {
+    ///
+    /// Shares answers, like `analyze(…, sharesResult: true)`: a position already searched
+    /// with these settings hands over the remembered answer, with no rounds before it.
+    public nonisolated func analyses(
+        fen: String, depth: Int, lineCount: Int, priority: SearchPriority
+    ) -> AsyncThrowingStream<EngineAnalysis, any Error> {
         let (stream, continuation) = AsyncThrowingStream<EngineAnalysis, any Error>.makeStream()
         let search = Task {
             do {
-                let finished = try await self.analyze(fen: fen, depth: depth) { roundAnswer in
+                let finished = try await self.analyze(
+                    fen: fen, depth: depth, lineCount: lineCount, priority: priority,
+                    sharesResult: true
+                ) { roundAnswer in
                     continuation.yield(roundAnswer)
                 }
                 continuation.yield(finished)
@@ -131,9 +156,16 @@ public actor StockfishEngine {
     ///   computer opponent asks for less.
     /// - parameter lineCount: how many of its top moves Stockfish should report, in
     ///   `candidates`. More lines make each round slower.
+    /// - parameter priority: who's asking, which decides its place in the queue. No
+    ///   default, so every new caller decides whether the player is waiting on it.
+    /// - parameter sharesResult: true to reuse a finished search of the same position
+    ///   with the same settings, and to remember this one for the next asker. The bot's
+    ///   searches are never shared, whatever this says.
     /// - parameter onRound: called with Stockfish's answer after each round of its search.
+    ///   A search the bot interrupts starts over, so its rounds start over too.
     public func analyze(
         fen: String, depth: Int, strength: EngineStrength = .full, lineCount: Int = 1,
+        priority: SearchPriority, sharesResult: Bool = false,
         onRound: @escaping @Sendable (EngineAnalysis) -> Void = { _ in }
     ) async throws -> EngineAnalysis {
         guard isStarted else { throw EngineError.notStarted }
@@ -141,48 +173,111 @@ public actor StockfishEngine {
         // so ChessKit checks the FEN first.
         guard let game = ChessGame(fen: fen) else { throw EngineError.invalidPosition(fen) }
 
+        let request = SearchRequest(
+            fen: game.fen, sideToMove: game.sideToMove, depth: depth, strength: strength,
+            lineCount: max(1, lineCount), priority: priority,
+            isShared: sharesResult && priority.canShareResults)
+        if let finished = remembered(request) { return finished }
+
         let id = nextSearchID
         nextSearchID += 1
-        waitingSearchIDs.insert(id)
+        liveSearchIDs.insert(id)
 
         // The search runs in its own task, so that cancelling our caller doesn't cut
         // Stockfish off mid-sentence. Cancelling asks Stockfish to stop instead.
         let search = Task {
-            try await self.search(
-                id: id, fen: game.fen, sideToMove: game.sideToMove, depth: depth,
-                strength: strength, lineCount: lineCount, onRound: onRound)
+            try await self.search(id: id, request: request, onRound: onRound)
         }
         let result = await withTaskCancellationHandler {
             await search.result
         } onCancel: {
             Task { await self.cancelSearch(id: id) }
         }
+        liveSearchIDs.remove(id)
         try Task.checkCancellation()
         return try result.get()
     }
 
     // MARK: - One search
 
+    /// Everything about one search, checked and ready to send.
+    private struct SearchRequest {
+        let fen: String
+        let sideToMove: Side
+        let depth: Int
+        let strength: EngineStrength
+        let lineCount: Int
+        let priority: SearchPriority
+        /// Whether it reuses and remembers finished searches.
+        let isShared: Bool
+
+        var cacheKey: SearchCache.Key {
+            SearchCache.Key(fen: fen, depth: depth, lineCount: lineCount, strength: strength)
+        }
+    }
+
+    /// A finished search that `request` can reuse, if it shares and there is one.
+    private func remembered(_ request: SearchRequest) -> EngineAnalysis? {
+        request.isShared ? finishedSearches.analysis(for: request.cacheKey) : nil
+    }
+
+    /// Waits for a turn, then searches. If the bot interrupts it, it waits for another
+    /// turn and starts over.
     private func search(
-        id: Int, fen: String, sideToMove: Side, depth: Int, strength: EngineStrength,
-        lineCount: Int, onRound: @Sendable (EngineAnalysis) -> Void
+        id: Int, request: SearchRequest, onRound: @Sendable (EngineAnalysis) -> Void
     ) async throws -> EngineAnalysis {
-        await waitForTurn()
-        defer { finishTurn() }
-        // Cancelled while waiting: skip it.
-        guard waitingSearchIDs.remove(id) != nil else { throw CancellationError() }
+        // `while true` with `continue` to go round again; `defer` runs at the end of
+        // each time round, so the turn is always handed on.
+        while true {
+            // Another search of the same position may answer this one while it waits.
+            // Then it never held the turn, so it has no turn to hand on.
+            if let shared = await waitForTurn(id: id, request: request) { return shared }
+            defer { finishTurn() }
+            // Cancelled while waiting: skip it.
+            guard liveSearchIDs.contains(id) else { throw CancellationError() }
+            // The same search may have finished while this one waited: the eval bar
+            // and the grader often ask about the same position at the same time.
+            if let finished = remembered(request) { return finished }
+            // The bot arrived just as this search got its turn: let it go first.
+            if let waiting = waitingSearches.nextPriority, waiting.interrupts(request.priority) {
+                continue
+            }
 
-        currentSearchID = id
-        defer { currentSearchID = nil }
+            currentSearch = (id, request.priority)
+            isCurrentSearchInterrupted = false
+            defer { currentSearch = nil }
 
+            let analysis = try await send(request, id: id, onRound: onRound)
+            // Stopped to make way for the bot before finishing: go back in line.
+            if isCurrentSearchInterrupted, (analysis?.depth ?? 0) < request.depth,
+                liveSearchIDs.contains(id)
+            {
+                continue
+            }
+            guard let analysis else { throw EngineError.noEvaluation }
+            if request.isShared {
+                finishedSearches.remember(analysis, for: request.cacheKey)
+                answerWaitingSearches(for: request)
+            }
+            return analysis
+        }
+    }
+
+    /// Sends one search to Stockfish and reads its answer. Nil if Stockfish never
+    /// gave a score.
+    private func send(
+        _ request: SearchRequest, id: Int, onRound: @Sendable (EngineAnalysis) -> Void
+    ) async throws -> EngineAnalysis? {
+        let sideToMove = request.sideToMove
+        searchesSent += 1
         // Every search sets the strength and line count it wants, so the last
         // search's settings never carry over.
-        for command in Self.strengthCommands(for: strength) {
+        for command in Self.strengthCommands(for: request.strength) {
             connection.send(command)
         }
-        connection.send(.setoption(name: "MultiPV", value: "\(max(1, lineCount))"))
-        connection.send(.position(fen: fen))
-        connection.send(.go(depth: depth))
+        connection.send(.setoption(name: "MultiPV", value: "\(request.lineCount)"))
+        connection.send(.position(fen: request.fen))
+        connection.send(.go(depth: request.depth))
         let watchdog = startWatchdog(for: id)
         defer { watchdog.cancel() }
 
@@ -223,7 +318,7 @@ public actor StockfishEngine {
         // confuse the next search.
         if unansweredReadyChecks > 0 { await waitUntilReady() }
 
-        guard let deepest else { throw EngineError.noEvaluation }
+        guard let deepest else { return nil }
         return EngineAnalysis(
             evaluation: Evaluation(engineScore: deepest.score, sideToMove: sideToMove),
             bestMove: bestMove,
@@ -314,12 +409,11 @@ public actor StockfishEngine {
     }
 
     private func cancelSearch(id: Int) {
-        if currentSearchID == id {
+        // Already finished: nothing to do.
+        guard liveSearchIDs.remove(id) != nil else { return }
+        // Running: stop it. Otherwise it's waiting, and it'll be skipped when its turn comes.
+        if currentSearch?.id == id {
             connection.send(.stop)
-        } else {
-            // Still waiting for its turn, so it'll be skipped. (If it already finished,
-            // there's nothing to do.)
-            waitingSearchIDs.remove(id)
         }
     }
 
@@ -331,10 +425,10 @@ public actor StockfishEngine {
         return Task {
             do {
                 try await Task.sleep(for: limit)
-                guard self.currentSearchID == id else { return }
+                guard self.currentSearch?.id == id else { return }
                 self.connection.send(.stop)
                 try await Task.sleep(for: .seconds(2))
-                guard self.currentSearchID == id else { return }
+                guard self.currentSearch?.id == id else { return }
                 self.sendReadyCheck()
             } catch {
                 // Cancelled because the search finished in time.
@@ -344,20 +438,61 @@ public actor StockfishEngine {
 
     // MARK: - Taking turns
 
-    private func waitForTurn() async {
-        if isSearching {
-            await withCheckedContinuation { waitingSearches.append($0) }
-        } else {
+    /// A search waiting in line.
+    private struct WaitingSearch {
+        /// Wakes the search. Resumed with nil to give it the turn, or with an answer
+        /// another search found for the same position.
+        let wake: CheckedContinuation<EngineAnalysis?, Never>
+        /// What it would share an answer by, or nil if it doesn't share.
+        let cacheKey: SearchCache.Key?
+    }
+
+    /// Waits for this search's turn: at once if nothing is searching, or else when the
+    /// searches ahead of it in the queue have finished.
+    ///
+    /// - returns: nil when it's this search's turn. Or, for a search that shares, the
+    ///   answer another search of the same position found while this one waited; then
+    ///   it doesn't get a turn.
+    ///
+    /// A bot search that has to wait for a running grade or eval bar search asks it to
+    /// stop. It stops the way a cancelled search does: Stockfish answers "bestmove" with
+    /// what it has, and the interrupted search sees why and goes back in line.
+    private func waitForTurn(id: Int, request: SearchRequest) async -> EngineAnalysis? {
+        guard isSearching else {
             isSearching = true
+            return nil
+        }
+        if let currentSearch, request.priority.interrupts(currentSearch.priority),
+            !isCurrentSearchInterrupted
+        {
+            isCurrentSearchInterrupted = true
+            connection.send(.stop)
+        }
+        // A continuation is a way to wake this task later: `finishTurn` or
+        // `answerWaitingSearches` calls `resume`.
+        return await withCheckedContinuation {
+            waitingSearches.add(
+                WaitingSearch(wake: $0, cacheKey: request.isShared ? request.cacheKey : nil),
+                priority: request.priority, order: id)
         }
     }
 
     private func finishTurn() {
-        if waitingSearches.isEmpty {
-            isSearching = false
-        } else {
+        if let next = waitingSearches.removeNext() {
             // Hand the turn straight to the next search in line.
-            waitingSearches.removeFirst().resume()
+            next.wake.resume(returning: nil)
+        } else {
+            isSearching = false
+        }
+    }
+
+    /// Hands the remembered answer for `request`'s position to every search waiting for
+    /// the same one, so they finish now instead of waiting for their turn.
+    private func answerWaitingSearches(for request: SearchRequest) {
+        guard let answer = remembered(request) else { return }
+        let key = request.cacheKey
+        for waiting in waitingSearches.removeAll(where: { $0.cacheKey == key }) {
+            waiting.wake.resume(returning: answer)
         }
     }
 

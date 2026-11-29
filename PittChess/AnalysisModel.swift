@@ -23,9 +23,9 @@ final class AnalysisModel {
     /// True if the engine couldn't start, for example because its network files are missing.
     private(set) var isUnavailable = false
 
-    /// How far ahead the engine looks for the bar. Deep enough to be sensible,
-    /// quick enough (well under a second on an iPhone XR) to keep up with play.
-    static let depth = 12
+    /// How far ahead the engine looks for the bar. The bar asks for the same search as
+    /// the grader (`SharedSearch`), so the engine searches each position once for both.
+    static let depth = SharedSearch.depth
 
     /// Most positions the cache remembers. A game is rarely more than 200 positions,
     /// so this covers several games; when it's full, it starts over.
@@ -74,7 +74,10 @@ final class AnalysisModel {
             // score, faded. If the board changes, SwiftUI cancels this task: the loop
             // ends and the engine is told to stop.
             var latest: EngineAnalysis?
-            for try await analysis in analyzer.analyses(fen: fen, depth: Self.depth) {
+            let analyses = analyzer.analyses(
+                fen: fen, depth: Self.depth, lineCount: SharedSearch.lineCount,
+                priority: .evaluationBar)
+            for try await analysis in analyses {
                 // The board may have moved on while we waited; then this answer is stale.
                 try Task.checkCancellation()
                 latest = analysis
@@ -121,7 +124,9 @@ private struct FixedAnalyzer: PositionAnalyzer {
 
     func start() async throws {}
 
-    func analyses(fen: String, depth: Int) -> AsyncThrowingStream<EngineAnalysis, any Error> {
+    func analyses(fen: String, depth: Int, lineCount: Int, priority: SearchPriority)
+        -> AsyncThrowingStream<EngineAnalysis, any Error>
+    {
         let (stream, continuation) = AsyncThrowingStream<EngineAnalysis, any Error>.makeStream()
         continuation.yield(EngineAnalysis(evaluation: evaluation, bestMove: nil, depth: depth))
         continuation.finish()
