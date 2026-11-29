@@ -129,9 +129,11 @@ public actor StockfishEngine {
     /// - parameter depth: how many half-moves ahead to look. More is stronger and slower.
     /// - parameter strength: how hard Stockfish tries. Analysis uses `.full`; the
     ///   computer opponent asks for less.
+    /// - parameter lineCount: how many of its top moves Stockfish should report, in
+    ///   `candidates`. More lines make each round slower.
     /// - parameter onRound: called with Stockfish's answer after each round of its search.
     public func analyze(
-        fen: String, depth: Int, strength: EngineStrength = .full,
+        fen: String, depth: Int, strength: EngineStrength = .full, lineCount: Int = 1,
         onRound: @escaping @Sendable (EngineAnalysis) -> Void = { _ in }
     ) async throws -> EngineAnalysis {
         guard isStarted else { throw EngineError.notStarted }
@@ -148,7 +150,7 @@ public actor StockfishEngine {
         let search = Task {
             try await self.search(
                 id: id, fen: game.fen, sideToMove: game.sideToMove, depth: depth,
-                strength: strength, onRound: onRound)
+                strength: strength, lineCount: lineCount, onRound: onRound)
         }
         let result = await withTaskCancellationHandler {
             await search.result
@@ -163,7 +165,7 @@ public actor StockfishEngine {
 
     private func search(
         id: Int, fen: String, sideToMove: Side, depth: Int, strength: EngineStrength,
-        onRound: @Sendable (EngineAnalysis) -> Void
+        lineCount: Int, onRound: @Sendable (EngineAnalysis) -> Void
     ) async throws -> EngineAnalysis {
         await waitForTurn()
         defer { finishTurn() }
@@ -173,11 +175,12 @@ public actor StockfishEngine {
         currentSearchID = id
         defer { currentSearchID = nil }
 
-        // Every search sets the strength it wants, so the last search's setting
-        // never carries over.
+        // Every search sets the strength and line count it wants, so the last
+        // search's settings never carry over.
         for command in Self.strengthCommands(for: strength) {
             connection.send(command)
         }
+        connection.send(.setoption(name: "MultiPV", value: "\(max(1, lineCount))"))
         connection.send(.position(fen: fen))
         connection.send(.go(depth: depth))
         let watchdog = startWatchdog(for: id)
@@ -185,6 +188,7 @@ public actor StockfishEngine {
 
         var deepest: (score: EngineScore, depth: Int)?
         var bestMove: String?
+        var linesByDepth: [Int: [Int: CandidateMove]] = [:]
         searching: while let response = await nextResponse() {
             switch response {
             case .info(let info):
@@ -196,6 +200,11 @@ public actor StockfishEngine {
                         EngineAnalysis(
                             evaluation: Evaluation(engineScore: score, sideToMove: sideToMove),
                             bestMove: info.pv?.first, depth: infoDepth))
+                }
+                if let line = Self.candidateLine(from: info) {
+                    linesByDepth[line.depth, default: [:]][line.rank] = CandidateMove(
+                        move: line.move,
+                        evaluation: Evaluation(engineScore: line.score, sideToMove: sideToMove))
                 }
             case .bestmove(let move, _):
                 // "(none)" means no legal moves. A move that isn't complete means the
@@ -218,7 +227,8 @@ public actor StockfishEngine {
         return EngineAnalysis(
             evaluation: Evaluation(engineScore: deepest.score, sideToMove: sideToMove),
             bestMove: bestMove,
-            depth: deepest.depth)
+            depth: deepest.depth,
+            candidates: Self.mostCompleteDeepestLines(linesByDepth))
     }
 
     /// The UCI commands that set Stockfish's strength for the next search.
@@ -255,6 +265,39 @@ public actor StockfishEngine {
         if let mate = score.mate { return .mate(mate) }
         if let centipawns = score.cp { return .centipawns(Int(centipawns.rounded())) }
         return nil
+    }
+
+    /// Reads one of Stockfish's top lines out of an "info" line: its rank ("multipv 2"
+    /// is second best), its first move, and its score. Nil unless the line is complete
+    /// and exact, for the same reasons as `engineScore(from:)`.
+    static func candidateLine(from info: EngineResponse.Info)
+        -> (rank: Int, depth: Int, move: String, score: EngineScore)?
+    {
+        guard let score = info.score, score.lowerbound != true, score.upperbound != true,
+            let depth = info.depth, let move = info.pv?.first, isCompleteMove(move)
+        else {
+            return nil
+        }
+        let rank = info.multipv ?? 1
+        if let mate = score.mate { return (rank, depth, move, .mate(mate)) }
+        if let centipawns = score.cp {
+            return (rank, depth, move, .centipawns(Int(centipawns.rounded())))
+        }
+        return nil
+    }
+
+    /// Picks which round's top lines to trust, best first.
+    ///
+    /// Stockfish reports every line for one depth, then every line for the next. A
+    /// search stopped early can leave the deepest round with only some of its lines,
+    /// so this takes the deepest round that has as many lines as any round had.
+    static func mostCompleteDeepestLines(_ linesByDepth: [Int: [Int: CandidateMove]])
+        -> [CandidateMove]
+    {
+        let mostLines = linesByDepth.values.map(\.count).max() ?? 0
+        let chosen = linesByDepth.filter { $0.value.count == mostLines }.max { $0.key < $1.key }
+        guard let lines = chosen?.value else { return [] }
+        return lines.sorted { $0.key < $1.key }.map(\.value)
     }
 
     /// True for a move written the way engines write them: "e2e4", or "e7e8q" for a

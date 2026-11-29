@@ -6,15 +6,6 @@ extension Tag {
     @Tag static var engine: Self
 }
 
-/// One Stockfish for every test: only one can run per process (see `StockfishEngine`).
-private let sharedEngine = StockfishEngine()
-
-private func startedEngine() async throws -> StockfishEngine {
-    await MainRunLoop.keepRunning()
-    try await sharedEngine.start()
-    return sharedEngine
-}
-
 @Suite(.tags(.engine), .timeLimit(.minutes(1)))
 struct StockfishEngineTests {
     @Test func startingPositionIsRoughlyEqual() async throws {
@@ -171,6 +162,52 @@ struct StockfishEngineTests {
         let analysis = try await engine.analyze(
             fen: "rnbqkbnr/ppp1pppp/8/3p4/4P1Q1/8/PPPP1PPP/RNB1KBNR b KQkq - 1 2", depth: 12)
         #expect(analysis.bestMove == "c8g4")
+    }
+
+    @Test func rankedMovesListsSeveralLegalMovesBestFirst() async throws {
+        // After 1. e4 d5 2. Qg4?? the bishop takes the queen, so Bxg4 is far ahead.
+        let fen = "rnbqkbnr/ppp1pppp/8/3p4/4P1Q1/8/PPPP1PPP/RNB1KBNR b KQkq - 1 2"
+        let moves = try await startedEngine().rankedMoves(fen: fen, count: 6, depth: 10)
+
+        #expect(moves.count == 6)
+        #expect(moves.first?.move == "c8g4")
+        #expect(Set(moves.map(\.move)).count == 6, "A move was listed twice")
+        let blackWins = moves.map { $0.evaluation.winPercent(for: .black) }
+        #expect(blackWins == blackWins.sorted(by: >), "Not best first: \(moves)")
+        for candidate in moves {
+            var game = try #require(ChessGame(fen: fen))
+            let wasPlayed = game.move(engineMove: candidate.move)
+            #expect(wasPlayed, "\(candidate.move) isn't legal")
+        }
+    }
+
+    @Test func listingTopMovesDoesNotSlowTheAnalysisAfterIt() async throws {
+        // The bot asks for many lines, the eval bar for one. That setting must reset.
+        let engine = try await startedEngine()
+        _ = try await engine.rankedMoves(fen: ChessGame().fen, count: 8, depth: 8)
+
+        let analysis = try await engine.analyze(fen: ChessGame().fen, depth: 8)
+        #expect(analysis.candidates.count == 1)
+    }
+
+    @Test func beginnerOpponentPlaysALegalMove() async throws {
+        let opponent = BeginnerOpponent(ranker: try await startedEngine(), rating: 250)
+        var game = ChessGame()
+        game.move(engineMove: "e2e4")
+
+        let move = try await opponent.chooseMove(in: game)
+
+        let wasPlayed = game.move(engineMove: move)
+        #expect(wasPlayed, "The beginner bot chose \(move), which isn't legal")
+    }
+
+    @Test func castlingRightWithNoRookLeftDoesNotCrashStockfish() async throws {
+        // ChessKit can write a castling right whose rook was captured. Stockfish then
+        // walks along the back rank looking for a rook, runs off the board, and crashes
+        // the app. `ChessGame.fen` drops the stale right before Stockfish sees it.
+        let analysis = try await startedEngine().analyze(
+            fen: "4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 w K - 0 1", depth: 8)
+        #expect(analysis.bestMove != nil)
     }
 
     /// A score as a number for comparisons, treating a mate as a huge advantage.

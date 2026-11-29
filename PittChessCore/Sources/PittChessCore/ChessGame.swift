@@ -48,7 +48,37 @@ public struct ChessGame: Sendable {
 
     /// The current position written as FEN, the format chess engines read.
     public var fen: String {
-        board.position.fen
+        removingStaleCastlingRights(from: board.position.fen)
+    }
+
+    /// FEN's third field lists who can still castle, and which way ("KQkq").
+    ///
+    /// ChessKit doesn't remove a right when the rook is captured on its home square,
+    /// so after a bishop takes the rook on h1 it still writes "K". Its own rules check
+    /// for the rook, so no one can castle that way, but Stockfish trusts the FEN, goes
+    /// looking for the rook, and crashes. So a right is kept only while the king and
+    /// that rook are both still on their home squares.
+    private func removingStaleCastlingRights(from fen: String) -> String {
+        var fields = fen.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        guard fields.count >= 3 else { return fen }
+        let kept = fields[2].filter(canStillCastle)
+        fields[2] = kept.isEmpty ? "-" : kept
+        return fields.joined(separator: " ")
+    }
+
+    private func canStillCastle(_ letter: Character) -> Bool {
+        let (side, king, rook): (Side, String, String)
+        switch letter {
+        case "K": (side, king, rook) = (.white, "e1", "h1")
+        case "Q": (side, king, rook) = (.white, "e1", "a1")
+        case "k": (side, king, rook) = (.black, "e8", "h8")
+        case "q": (side, king, rook) = (.black, "e8", "a8")
+        default: return false
+        }
+        guard let kingSquare = BoardSquare(name: king), let rookSquare = BoardSquare(name: rook)
+        else { return false }
+        return piece(at: kingSquare) == ChessPiece(.king, side)
+            && piece(at: rookSquare) == ChessPiece(.rook, side)
     }
 
     /// How the game ended, or nil while it's still being played.
@@ -58,6 +88,30 @@ public struct ChessGame: Sendable {
         case .checkmate(let loser): .checkmate(winner: Self.side(from: loser).opponent)
         case .draw(let reason): .draw(Self.drawReason(from: reason))
         case .active, .check, .promotion: nil
+        }
+    }
+
+    /// True when the player to move is in check, including checkmate.
+    public var isInCheck: Bool {
+        guard history.isEmpty else { return Self.isCheck(board.state) }
+        // ChessKit works out check after each move, for the side that didn't just move.
+        // A board made straight from a position has no "just moved", and ChessKit
+        // checks the wrong king. Handing it the position with the turn swapped makes
+        // it check the right one.
+        // FEN's second field is whose turn it is. The en passant square only makes
+        // sense for the real side to move, so it's dropped.
+        var fields = fen.split(separator: " ").map(String.init)
+        guard fields.count >= 4 else { return false }
+        fields[1] = fields[1] == "w" ? "b" : "w"
+        fields[3] = "-"
+        guard let swapped = Position(fen: fields.joined(separator: " ")) else { return false }
+        return Self.isCheck(Board(position: swapped).state)
+    }
+
+    private static func isCheck(_ state: Board.State) -> Bool {
+        switch state {
+        case .check, .checkmate: true
+        case .active, .draw, .promotion: false
         }
     }
 

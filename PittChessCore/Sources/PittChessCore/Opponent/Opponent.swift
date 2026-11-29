@@ -1,7 +1,7 @@
 /// Anything that can choose the computer's move.
 ///
-/// `StockfishOpponent` is the first kind. Our own weak bot for beginners comes next,
-/// and Maia may join later. The app only talks to this protocol, so it never needs to
+/// `BeginnerOpponent` plays the easy levels and `StockfishOpponent` the harder ones
+/// (`makeOpponent(rating:engine:)` picks). Maia may join later. The app only talks to this protocol, so it never needs to
 /// know which kind it's playing.
 public protocol Opponent: Sendable {
     /// The rating this opponent plays at, roughly.

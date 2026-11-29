@@ -16,14 +16,24 @@ enum GameSetup: Hashable {
 
 /// How strongly a bot plays.
 ///
-/// For now these are Stockfish holding back, which can't play below about 1320.
-/// Easier levels come with our own beginner bot.
+/// Levels below Stockfish's lowest rating (about 1320) are our own beginner bot; the
+/// rest are Stockfish holding back. `makeOpponent(rating:engine:)` picks which.
 enum BotLevel: CaseIterable, Hashable {
+    case rookie
+    case beginner
+    case novice
+    case intermediate
+    case skilled
     case advanced
     case expert
 
     var name: String {
         switch self {
+        case .rookie: "Rookie"
+        case .beginner: "Beginner"
+        case .novice: "Novice"
+        case .intermediate: "Intermediate"
+        case .skilled: "Skilled"
         case .advanced: "Advanced"
         case .expert: "Expert"
         }
@@ -32,16 +42,19 @@ enum BotLevel: CaseIterable, Hashable {
     /// The rating the bot plays at, shown to the player as its ELO.
     var rating: Int {
         switch self {
+        case .rookie: 250
+        case .beginner: 500
+        case .novice: 750
+        case .intermediate: 1000
+        case .skilled: 1200
         case .advanced: 1450
         case .expert: 1800
         }
     }
 
-    /// How full the strength bars are, from 0 to 1.
-    var strength: Double {
-        switch self {
-        case .advanced: 0.75
-        case .expert: 1
-        }
+    /// The name of this level's robot picture in the asset catalog. Each level has its
+    /// own outfit, so the stronger bots look the part.
+    var avatarImageName: String {
+        "BotAvatar-\(name.lowercased())"
     }
 }
