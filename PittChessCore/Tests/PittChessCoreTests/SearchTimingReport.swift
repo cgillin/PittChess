@@ -65,7 +65,7 @@ struct SearchTimingReport {
     private static let kinds: [Kind] = [
         Kind(name: "Bot 60@8") { engine, game in
             _ = try await engine.rankedMoves(
-                fen: game.fen, count: 60, depth: BeginnerOpponent.depth, priority: .opponent)
+                fen: game.fen, count: 60, depth: 8, priority: .opponent)
         },
         Kind(name: "Bot 40@8") { engine, game in
             _ = try await engine.rankedMoves(
@@ -157,7 +157,7 @@ struct SearchTimingReport {
                 botTimes.append(
                     try await Self.milliseconds {
                         _ = try await engine.rankedMoves(
-                            fen: game.fen, count: 60, depth: BeginnerOpponent.depth,
+                            fen: game.fen, count: 60, depth: 8,
                             priority: .opponent)
                     })
                 gradeTimes.append(try await grade.value)
