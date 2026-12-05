@@ -90,9 +90,18 @@ struct BotStrengthReport {
                         priority: .opponent)
                 }
 
-                // Every legal move, scored by the one search that judges them all.
-                let judged = try await engine.rankedMoves(
-                    fen: game.fen, count: 60, depth: Self.judgingDepth, priority: .opponent)
+                // Every legal move, scored by the one search that judges them all. The
+                // levels that already searched at the judging depth (every level lists
+                // all 60 moves) did this search; running it again would only cost time,
+                // and could score their moves a little differently from what they saw.
+                let judged: [CandidateMove]
+                if let levelsSearch = candidatesByDepth[Self.judgingDepth] {
+                    judged = levelsSearch
+                } else {
+                    judged = try await engine.rankedMoves(
+                        fen: game.fen, count: 60, depth: Self.judgingDepth,
+                        priority: .opponent)
+                }
                 let mover = game.sideToMove
                 // Searches at different depths list the same moves, so match them up by
                 // their UCI text ("e2e4").
